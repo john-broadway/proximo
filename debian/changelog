@@ -1,3 +1,11 @@
+proximo (0.57.1-1) UNRELEASED; urgency=medium
+
+  * Track upstream 0.57.1 (security patch: the A2A door keeps no caller's
+    message, keeps a task only while it is needed, and a verified caller
+    reads only its own tasks).
+
+ -- John Broadway <271895126+john-broadway@users.noreply.github.com>  Fri, 04 Dec 2026 18:00:00 +0000
+
 proximo (0.57.0-1) UNRELEASED; urgency=medium
 
   * Track upstream 0.57.0 (breaking: the shell's exit code says how the

@@ -60,19 +60,35 @@ class ProximoAgentExecutor(AgentExecutor):
         """Wrap `message` in a TaskUpdater failed-message — the shared 'fail the task' tail."""
         await updater.failed(updater.new_agent_message([new_text_part(rawdoor.refusal_text(message))]))
 
-    def _audit_rejection(self, tool_name: str | None, reason: str) -> None:
+    def _audit_rejection(self, tool_name: object, reason: str) -> None:
         """Best-effort PROVE trace for a REJECTED A2A call (unknown tool / bad params / no tool).
 
         The failed-task returned to the caller is the primary guarantee; this records the rejection
         to the same tamper-evident ledger the tools use, so hostile enumeration isn't invisible.
         Written through ``record``. Only the reason + tool name are recorded, never raw params or
-        secrets.
+        secrets. One of the door's own names (a tool or a runbook) is recorded as it is. Any other
+        string is recorded by its length and fingerprint, and a name that is not a string by its
+        type alone: either is the caller's own text, and the ledger is append-only.
         """
-        target = str(tool_name or "<none>")
+        if tool_name is None or tool_name == "":
+            target = "<none>"
+        elif isinstance(tool_name, str) and tool_name in self._known_names():
+            target = tool_name
+        elif isinstance(tool_name, str):
+            target = f"<unknown tool: {len(tool_name)} chars sha256:{rawdoor.fingerprint(tool_name)}>"
+        else:
+            target = f"<{type(tool_name).__name__}>"
         try:
             self._record("a2a_rejected", target=target, outcome="rejected", detail={"reason": reason})
         except Exception as exc:  # noqa: BLE001 — supplementary audit; never break the rejection path
             warnings.warn(f"A2A rejection audit failed to record: {type(exc).__name__}", stacklevel=2)
+
+    def _known_names(self) -> set[str]:
+        """The door's own names: its tools (a dispatch without a list has none) and its runbooks."""
+        tools: set[str] = set()
+        if hasattr(self._dispatch, "list_sync"):
+            tools = {t.name for t in self._dispatch.list_sync()}
+        return tools | set(self._runbooks)
 
     async def _call(self, tool_name: str, params: dict) -> dict:
         return await self._dispatch.call(tool_name, params)
@@ -87,10 +103,10 @@ class ProximoAgentExecutor(AgentExecutor):
             # its own, which is why the success path worked while every refusal, unknown tool and
             # malformed message crashed the request instead of failing the task. Found driving the
             # core's door with the real client, 2026-10-04; the old tests used a queue that ran no
-            # ordering check.
+            # ordering check. The task is built with no history: the caller's message, every
+            # argument in the clear, is not copied into the task the store keeps and hands back.
             await event_queue.enqueue_event(new_task(
-                context.task_id or "", context.context_id or "", TaskState.TASK_STATE_SUBMITTED,
-                history=[context.message] if context.message is not None else None))
+                context.task_id or "", context.context_id or "", TaskState.TASK_STATE_SUBMITTED))
 
         tool_name: str | None = None
         params: dict | None = None
@@ -129,7 +145,8 @@ class ProximoAgentExecutor(AgentExecutor):
             result = await self._call(tool_name, params or {})
         except DispatchError as exc:
             if exc.status in (400, 404):
-                self._audit_rejection(tool_name, exc.message)
+                # A 404 is an unknown tool, and its sentence quotes the name: not recorded.
+                self._audit_rejection(tool_name, "unknown tool" if exc.status == 404 else exc.message)
             await self._fail(updater, exc.message)
             return
         except Exception as exc:  # noqa: BLE001 -- last-resort sanitize; never leak a traceback

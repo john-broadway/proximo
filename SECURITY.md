@@ -502,7 +502,15 @@ access is broadest:
   without `confirm=true` are all in scope. One deliberate asymmetry: the REST and A2A doors
   sanitize a failing call's error text before returning it; the MCP-HTTP door, being MCP
   itself with no adapter layer, returns the error detail at the *stdio* level. A bearer for
-  the MCP-HTTP door therefore carries the same trust weight as local stdio access.
+  the MCP-HTTP door therefore carries the same trust weight as local stdio access. The A2A
+  door keeps no caller's message in a task. A failed call's error sentence is kept with its
+  task, and can quote what the caller sent. The door keeps a task only while its call runs
+  and, for a `returnImmediately` send, 60 seconds after. With `PROXIMO_CALLER_KEYS_DIR` each
+  verified caller reads only its own tasks. With a bare bearer every holder of the token is
+  one caller: one holder's calls can push out another holder's unread answers and fill every
+  place on the door. Per-caller fairness and per-caller reads need `PROXIMO_CALLER_KEYS_DIR`.
+  Even with badges, when the door is full a finished answer still in its 60 seconds can be
+  let go to make room, taken first from the caller holding the most places.
 - **Secret handling.** Proximo takes its tokens by path, never as a literal in a shell
   line. A path where a token, key, or other secret is logged, echoed into the audit ledger,
   or otherwise persisted in cleartext is in scope. At load time, every secret file

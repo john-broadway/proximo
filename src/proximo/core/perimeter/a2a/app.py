@@ -19,19 +19,24 @@ from __future__ import annotations
 import os
 from urllib.parse import urlparse
 
+from a2a.server.agent_execution import AgentExecutor
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.routes.agent_card_routes import create_agent_card_routes
 from a2a.server.routes.jsonrpc_routes import create_jsonrpc_routes
-from a2a.server.tasks import InMemoryTaskStore
+from a2a.types.a2a_pb2 import Task
+from a2a.utils.errors import TaskNotCancelableError, UnsupportedOperationError
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from ...principal import ledger_principal
 from ...secretfile import refuse_exposed_secret
 from ..guard import guard_middleware, require_auth_for_public
+from . import store as door_store
 from .card import RUNBOOK_PREFIX, build_agent_card, extended_card
 from .executor import ProximoAgentExecutor
 from .signing import OperatorKey, jwks, load_operator_key
+from .store import DoorTaskStore
 
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 41241
@@ -75,6 +80,110 @@ def _require_auth_for_public(host: str | None, token: str | None, *, where: str)
     can't be sidestepped via the uvicorn ``--factory`` path (defense-in-depth).
     """
     require_auth_for_public(host, token, where=where, face="A2A", token_env=_TOKEN_FILE_ENV)
+
+
+ONE_MESSAGE_PER_TASK = "this door takes one message per task; send a new message without a task id"
+CANCEL_REFUSED = "this door does not cancel a call; it runs to its end"
+LIST_REFUSED = "this door lists tasks only to a verified caller; read a task by its id with GetTask"
+
+
+def _without_history(result):
+    """The handler's answer with no message in it: a copy of a task, its history cleared. The SDK
+    answers a send from its own copy of the task, which the store's seam does not see."""
+    if isinstance(result, Task):
+        out = Task()
+        out.CopyFrom(result)
+        out.ClearField("history")
+        return out
+    return result
+
+
+def _verified_caller() -> str:
+    """The caller the perimeter's badge camera verified for this request, or "" (a bare bearer)."""
+    who = ledger_principal()
+    return who["id"] if who is not None and who.get("via") == "verified" else ""
+
+
+class _EndsItsTask(AgentExecutor):
+    """The door's executor, telling the store when each call has returned, however it ended."""
+
+    def __init__(self, inner: AgentExecutor, store: DoorTaskStore) -> None:
+        super().__init__()
+        self._inner, self._store = inner, store
+
+    async def execute(self, context, event_queue) -> None:
+        try:
+            await self._inner.execute(context, event_queue)
+        finally:
+            self._store.ended(context.task_id or "")
+
+    async def cancel(self, context, event_queue) -> None:
+        await self._inner.cancel(context, event_queue)
+
+
+class _OneMessagePerTask(DefaultRequestHandler):
+    """The SDK's handler, refusing a message that names a task id before anything runs.
+
+    Every call this door takes opens its own task. A message naming a task id (one still running,
+    one finished, or none at all) is refused here, before the task is looked up or the executor
+    runs, so nothing is dispatched for it and nothing of it is kept in any task's history. A
+    message the store has no place for is refused the same way, with the store's sentence for its
+    bound or, for a verified caller, its own bound, as they stand then. The caller's context id is
+    dropped, so the task gets the door's own: a call here is one message, with no conversation for
+    a context to group, and the caller's text is not kept.
+
+    A cancel is refused before the SDK reaches the task: the call it names is left to run to its
+    end and keeps its answer.
+
+    A caller reads only its own tasks (the store keeps each under the caller that sent it). With
+    no verified caller every holder of the bearer is one caller, so ListTasks is refused there:
+    a task is read by the id its send was given.
+    """
+
+    def __init__(self, *, agent_executor: AgentExecutor, task_store: DoorTaskStore, **kwargs) -> None:
+        super().__init__(agent_executor=_EndsItsTask(agent_executor, task_store), task_store=task_store, **kwargs)
+        self._door_store = task_store
+
+    def _admit(self, params) -> door_store.Place:
+        if params.message.task_id:
+            raise UnsupportedOperationError(ONE_MESSAGE_PER_TASK)
+        place = self._door_store.reserve(_verified_caller(),
+                                         blocking=not params.configuration.return_immediately)
+        if isinstance(place, str):
+            raise UnsupportedOperationError(place)
+        params.message.context_id = ""
+        return place
+
+    async def on_cancel_task(self, params, context):
+        raise TaskNotCancelableError(CANCEL_REFUSED)
+
+    async def on_list_tasks(self, params, context):
+        if not _verified_caller():
+            raise UnsupportedOperationError(LIST_REFUSED)
+        return await super().on_list_tasks(params, context)
+
+    async def on_message_send(self, params, context):
+        place = self._admit(params)
+        door_store.enter(place)
+        try:
+            return _without_history(await super().on_message_send(params, context))
+        finally:
+            try:
+                await self._door_store.release(place)
+            finally:
+                door_store.leave()
+
+    async def on_message_send_stream(self, params, context):
+        place = self._admit(params)
+        door_store.enter(place)
+        try:
+            async for event in super().on_message_send_stream(params, context):
+                yield _without_history(event)
+        finally:
+            try:
+                await self._door_store.release(place)
+            finally:
+                door_store.leave()
 
 
 def build_app(rpc_url: str | None = None, *, token: str | None = None,
@@ -125,10 +234,10 @@ def build_app(rpc_url: str | None = None, *, token: str | None = None,
         extended["extended_agent_card"] = extended_card(
             card, instructions=getattr(words, "instructions", None), runbooks=books,
             signing_key=signing_key, jwks_url=jwks_url)
-    handler = DefaultRequestHandler(
+    handler = _OneMessagePerTask(
         agent_executor=ProximoAgentExecutor(dispatch=dispatch, record=record,
                                             runbooks={RUNBOOK_PREFIX + b.name: b.text for b in books}),
-        task_store=InMemoryTaskStore(),
+        task_store=DoorTaskStore(_verified_caller),
         agent_card=card,
         **extended,
     )
