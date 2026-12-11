@@ -19,7 +19,8 @@ import os
 
 import pytest
 
-from proximo.core import arm, engine, wire
+from proximo.core.engine import engine
+from proximo.core.vendor import arm, wire
 
 _ROW = {"pbs": ("POST", "/pull"), "pdm": ("POST", "/access/users"), "pmg": ("POST", "/config/ldap")}
 
@@ -117,7 +118,7 @@ def test_with_no_config_given_the_planes_own_pair_still_arms_it(monkeypatch, env
     assert v.needs != "arm"
 
 
-# --- LENS FOLD (sonnet, 2026-09-28, 2 BLOCKING), each watched red first --------------------------
+# --- what a review found, each watched red first ---------------------------------------------------
 
 def test_another_plane_at_pves_url_and_token_file_is_not_the_env_box(monkeypatch, env):
     """`is_env_box` matched token file + base URL and never the product: a pbs Plane that shared
@@ -244,7 +245,7 @@ def test_a_registry_pmg_target_in_credential_mode_arms_by_its_pair(env):
 
 def test_both_modes_set_reads_refused_at_plan_time_not_only_at_the_wire(monkeypatch, env):
     """env_arm_view graded credential mode from one variable and never saw the other; govern said
-    ARMED and the client build refused only after the spending gates (lens 2026-09-28)."""
+    ARMED and the client build refused only after the spending gates."""
     _pmg_cred(monkeypatch, env, ADMIN, arm_to=ADMIN, ro_to=AUDIT)
     monkeypatch.setenv("PROXIMO_PMG_PASSWORD_PATH", _secret(env, "pmg.pw", "READPW"))
     method, path = _ROW["pmg"]

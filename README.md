@@ -39,7 +39,7 @@ Ask, in plain English: *"why is ct 105 thrashing?"* An AI agent pulls node and g
 
 If there's a fix, it shows you the plan before it touches anything: the verdict, the target as it stands, the exact change. Takes a snapshot first if you ask it to, and won't run if it can't. Applies. Hands you a keyed receipt of exactly what changed, with the before-state captured so it can be put back.
 
-It does all of that with **six tools**, over **every address the four Proxmox products publish**. No wrappers, no catalog to page through, no tool per endpoint: find the address, plan it, read or call it, and prove the record. The whole surface fits a small local model's window.
+It does all of that with **six tools**, over **every address the four Proxmox products publish**. No wrappers, no catalog to page through, no tool per endpoint: find the address, plan it, read or call it, and prove the record.
 
 That's the product: **a hypervisor an AI can operate without being able to wreck it.**
 
@@ -194,7 +194,7 @@ Where an operator actually starts, in the six-tool grammar:
 | You want to… | Say | Worth knowing |
 |---|---|---|
 | Find the address | `proximo_find "list datastores"` | verbs pick the method; the vendor's own words match |
-| See the whole cluster at once | `proximo_read pve /cluster/resources` | lean rows (names, states, ids) and a total; `fields=all` for the vendor's rows |
+| See the whole cluster at once | `proximo_read pve /cluster/resources` | the vendor's rows, whole; `fields=` keeps named keys |
 | Find out why a container is sick | `proximo_read pve /nodes/{node}/lxc/{vmid} diagnose=true` | the battery: status, storage, failed tasks, and the shell probes if that lane is open |
 | Power / lifecycle, any mutation | `proximo_plan`, then `proximo_call … confirm=true` | the plan reads the target first; nothing moves without `confirm=true`, an arm and a tier |
 | Put it back | `proximo_call pve undo <undo.id>` | the captured record, written back through the vendor's own PUT |
@@ -207,11 +207,11 @@ The six tools with typed inputs: [`docs/TOOLS.md`](docs/TOOLS.md) · the walkthr
 
 **The core alone, no model in the loop:** the same install ships `proximo-core pve GET /nodes/pve1/status` (or `--plan` on any address: the verdict and the published schema, touching nothing), and the estate memory behind `proximo-core learn | where 105 | uses local | changed 24h`: what the governed reads have seen, answered from one file beside the ledger, no model, no network. Its import closure is `httpx` and nothing else (measured by a test); every published address on all four products; the same arm gate, tiers and audit ledger as the MCP door. The core has its own network doors, each the 0.44 face's perimeter with the core behind it: `proximo-mcp-http` (MCP over streamable HTTP), `proximo-http` (REST, `POST /tools/{name}` with an OpenAPI document) and `proximo-a2a` (an Agent2Agent card whose skills are the six tools).
 
-> 📦 **`0.57.1`**: on [PyPI](https://pypi.org/project/proximo-proxmox/), [GitHub](https://github.com/john-broadway/proximo/releases/tag/v0.57.1), and [GHCR](https://github.com/john-broadway/proximo/pkgs/container/proximo) (signed multi-arch image).
+> 📦 **`0.58.0`**: on [PyPI](https://pypi.org/project/proximo-proxmox/), [GitHub](https://github.com/john-broadway/proximo/releases/tag/v0.58.0), and [GHCR](https://github.com/john-broadway/proximo/pkgs/container/proximo) (signed multi-arch image).
 >
-> **New in 0.57.1 (a security patch: the A2A door kept every caller's message).** The A2A door kept each message a caller sent, every argument in the clear, in one task store that any client able to call the door could read back with ListTasks or GetTask, and it never deleted a task. It now keeps no message and keeps a task only while it is needed. With `PROXIMO_CALLER_KEYS_DIR` each caller reads only its own tasks; with a bare bearer every holder of the token is one caller. Every earlier release that runs the A2A door is affected. Found by our own review.
+> **New in 0.58.0 (breaking: the vendor's own words, and an unknown said as unknown).** Every door says the vendor's own reason when the vendor answers an error status, and a program reads it under `vendor_error`. A confirmed call sent with no status back is said as not known (`ran_unknown`), never as failed: the shell exits 6 for it, where it exited 4. A call that ran and whose answer cannot be written says that it ran (`ran_answer_unwritable`). Every door hands the vendor's whole answer and writes a hidden character as its escape. The core's modules moved into `proximo.core.engine`, `proximo.core.doors` and `proximo.core.vendor`. Each change is in [CHANGELOG.md](CHANGELOG.md).
 >
-> Recent: **0.57.0** made the shell's exit code say how the work ended. See [SECURITY.md](SECURITY.md) for what each control honestly holds.
+> Recent: **0.57.1** was a security patch: the A2A door keeps no caller's message. See [SECURITY.md](SECURITY.md) for what each control honestly holds.
 
 Proximo runs **on your machine**, on demand. No daemon, no open port.
 
@@ -230,7 +230,7 @@ Wire it into your MCP client as the command `proximo`, with the `PROXIMO_*` env 
 
 > **Safe by default:** API-only out of the box. The two near-root edges are opt-in and say so loudly: LXC exec (`PROXIMO_ENABLE_EXEC=1`, near-root on the host) and the qemu-guest-agent edge (`PROXIMO_ENABLE_AGENT=1`, near-root in a guest). Each is scoped by its own fail-closed allowlist of guests; inside an allowed guest the command is the caller's.
 >
-> **Smallest footprint by construction:** the door advertises six schemas and nothing else. Measured on this release, `tools/list` over stdio is 4,039 bytes on the wire (about 1,000 tokens at the four-bytes-a-token heuristic), and that is the whole cost of connecting; the estate behind it is searched, not loaded. There is nothing to scope: a plane you have not configured is simply not reachable, a plane you have is reachable whole, and the gates do not shrink with the doorway. PLAN and PROVE apply to every address however small the model.
+> **Smallest footprint by construction:** the door advertises six schemas and nothing else. Measured on this release, `tools/list` over stdio is 3,998 bytes on the wire, and that is the whole cost of connecting; the estate behind it is searched, not loaded. There is nothing to scope: a plane you have not configured is simply not reachable, a plane you have is reachable whole, and the gates do not shrink with the doorway. PLAN and PROVE apply to every address.
 
 **The network faces (experimental, opt-in):** `proximo-a2a` speaks Agent2Agent. `proximo-http` serves plain HTTP + generated `/openapi.json` for no-code clients. `proximo-mcp-http` serves **MCP itself over Streamable HTTP** (the SDK's native transport) for networked MCP clients: no third-party stdio→HTTP bridge, so the perimeter stays Proximo's. **LXC on your Proxmox host, one line:** on the PVE node as root, `bash -c "$(curl -fsSL https://raw.githubusercontent.com/john-broadway/proximo/main/packaging/lxc/ct/proximo.sh)"` builds a Debian 13 container running `proximo-mcp-http` with Proximo from PyPI, its own service user, and a minted bearer on port 41243. Community-scripts engine (MIT) pointed at Proximo's own tree, their telemetry off; the same line inside the container updates it. Details: [docs/SETUP.md](docs/SETUP.md#as-an-lxc-on-the-proxmox-host), files: [`packaging/lxc/`](packaging/lxc/).
 
@@ -240,7 +240,7 @@ All three serve the full surface through the **same spine** as MCP. No second co
 
 One container is the demo. A cluster is the point.
 
-- **The whole cluster in one call.** `proximo_read pve /cluster/resources`: every VM, node, storage pool, SDN object, as lean rows with a total.
+- **The whole cluster in one call.** `proximo_read pve /cluster/resources`: every VM, node, storage pool, SDN object, as the vendor's rows.
 - **One tamper-evident record across every node.** *"Show me every state-changing action this month, and prove the log wasn't touched"* becomes a query you can actually answer. No human at the CLI walks away with that.
 - **Where the time comes back.** On one node a senior at the CLI is faster, and that's fine. Across a dozen nodes and hundreds of guests, a *bounded, audited* agent earns its keep.
 
@@ -248,13 +248,13 @@ One container is the demo. A cluster is the point.
 
 ## Status: the arena record
 
-- 🩸 **0.57.1**: **a security patch.** The A2A door keeps no caller's message and keeps a task only while it
-  is needed; with signed badges each caller reads only its own tasks. 7,049 tests.
+- 🩸 **0.58.0**: **breaking.** The vendor's own words on every refusal, an unknown outcome said as unknown,
+  the whole answer on every door, and the core in three folders. 7,676 tests.
 
-**The numbers, honestly:** six tools over 1,804 published addresses, governed by what each address is (its method decides read or write, total by construction; the blast-radius tier is the one human-authored column, and an untiered mutation is refused, armed or not). **7,049 in-process tests** (ruff + pyright clean) pin the engine, the six pillars, the doors and the records, and a gate round neuters each pillar's gate one at a time and asks the suite to notice. This workspace administers its own Proxmox estate through Proximo daily (dogfood).
+**The numbers, honestly:** six tools over 1,804 published addresses, governed by what each address is (its method decides read or write, total by construction; the blast-radius tier is the one human-authored column, and an untiered mutation is refused, armed or not). **7,676 in-process tests** (ruff + pyright clean) pin the engine, the six pillars, the doors and the records, and a gate round neuters each pillar's gate one at a time and asks the suite to notice. This workspace administers its own Proxmox estate through Proximo daily (dogfood).
 
 **Proven live** (not mocks): the governed path end to end against a real PVE 9 node through this door, plans reading the live target, receipts on the keyed chain, before-state captures and their restore. The 0.44 wrappers' live record (a 3-node cluster, PBS, PMG, PDM, a real cross-datacenter move) stays in [`CHANGELOG.md`](./CHANGELOG.md) where it was earned; it is not re-claimed for the core.
-**Not yet proven — said plainly:** a small local model finishing a whole task through this door. Measured and driven on 0.45: a stock 1.5B behind llama.cpp with a 4,096-token context the server enforces, against a real PVE node, read-only. Its calls landed and the door's refusals named the fix each time (an invented field, the real ones listed); the prompt peaked at 3,074 tokens; the model did not finish the task, it invented a number. The window holds; a 1.5B does not. *Hardware*-watchdog fencing (needs physical iTCO/IPMI), and behavior at production scale. The 20 held addresses are never fired: refused by sentence, by design, not a gap.
+**Not yet proven — said plainly:** a small local model finishing a whole task through this door. Measured and driven on 0.45: a stock 1.5B behind llama.cpp with a 4,096-token context the server enforces, against a real PVE node, read-only. Its calls landed and the door's refusals named the fix each time (an invented field, the real ones listed); the prompt peaked at 3,074 tokens; the model did not finish the task, it invented a number. *Hardware*-watchdog fencing (needs physical iTCO/IPMI), and behavior at production scale. The 20 held addresses are never fired: refused by sentence, by design, not a gap.
 
 ## Documentation
 
@@ -278,7 +278,7 @@ AGPL-3.0-or-later, so nobody can take it closed. Full text in [`LICENSE`](./LICE
 
 ## Credits
 
-Built by **John Broadway** with **Claude** and **Maude**: a human-AI partnership, and the first thing we made on this box to give away to the world. **Claude Opus 4.8** built the trust pillars and the original tool surface and has carried the work since; **Claude Fable 5** ran the 101-agent release audit and the first publish. Every commit carries its co-author trailer. Outside contributors: **Alessandro Del Prete** ([@alexdelprete](https://github.com/alexdelprete)), MCP over Streamable HTTP; **RavenLiao** ([@RavenLiao](https://github.com/RavenLiao)), PVE SSH routed by target and node.
+Built by **John Broadway** with **Claude** and **Maude**: a human-AI partnership, and the first thing we made on this box to give away to the world. **Claude Opus 4.8** built the trust pillars and the original tool surface and has carried the work since; **Claude Fable 5** ran the 101-agent release audit and the first publish. Every commit carries its co-author trailer. Outside contributors: **Alessandro Del Prete** ([@alexdelprete](https://github.com/alexdelprete)), MCP over Streamable HTTP; **RavenLiao** ([@RavenLiao](https://github.com/RavenLiao)), PVE SSH routed by target and node; **kevwillow** ([@kevwillow](https://github.com/kevwillow)), eleven operator runbooks and the no-skill test rounds.
 
 ---
 

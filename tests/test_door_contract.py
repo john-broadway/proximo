@@ -63,7 +63,7 @@ def test_the_contract_holds_what_a_client_acts_on(served):
 
 
 def test_a_call_that_runs_is_in_the_contract(served):
-    """Lens 1 MAJOR 1: the answer a client gets when a call RUNS (its undo capture, its task) was
+    """AJOR 1: the answer a client gets when a call RUNS (its undo capture, its task) was
     never sampled, so renaming `undo` or `task` stayed green. The armed estate samples it."""
     ran = [a["answer"] for a in served["answers"] if "ARMED" in a["env"] and "keys" in a["answer"]]
     assert ran and all({"undo", "task", "intent"} <= set(r["keys"]) for r in ran)
@@ -71,7 +71,7 @@ def test_a_call_that_runs_is_in_the_contract(served):
 
 
 def test_every_refusal_lane_sampled_says_its_own_words(served):
-    """Lens 1 MAJOR 2: only two refusals' words were frozen. Each lane below refuses in the
+    """AJOR 2: only two refusals' words were frozen. Each lane below refuses in the
     contract with its words; an authored sentence inside them is `<why>`, never the sentence."""
     said = " ".join(a["answer"]["refused"] for a in served["answers"] if "refused" in a["answer"])
     for words in ("not armed", "over the budget", "forbidden on this surface", "consent required",

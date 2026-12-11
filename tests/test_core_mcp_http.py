@@ -3,7 +3,7 @@
 The topology this exists for: Proximo in its own container holding the credentials, agents given
 the endpoint and nothing else. The stdio door cannot be that (it runs where the agent runs, beside
 the token); this face can. It serves `proximo.core.doors.mcp.build_server()` through the same
-`proximo.core.perimeter.mcp_http.build_app` perimeter every network face mounts, so there is no second copy of the
+`proximo.core.doors.mcp_http.build_app` perimeter every network face mounts, so there is no second copy of the
 host guard, the CSRF guard or the bearer check to drift.
 
 The official MCP client drives it in process (httpx ASGITransport, lifespan run by hand), the way
@@ -25,10 +25,10 @@ pytest.importorskip("starlette", reason="the [mcp-http] extra is not installed")
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
-from proximo.core import principal  # noqa: E402
 from proximo.core.doors import mcp as door  # noqa: E402
 from proximo.core.doors import mcphttp as face  # noqa: E402
-from proximo.core.mcpcompat import result_is_error  # noqa: E402
+from proximo.core.doors.mcpcompat import result_is_error  # noqa: E402
+from proximo.core.engine import principal  # noqa: E402
 
 BASE = "http://localhost"
 SIX = ["audit_entries", "audit_verify", "proximo_call", "proximo_find", "proximo_plan", "proximo_read"]
@@ -216,7 +216,7 @@ def test_serve_leaves_the_signal_handler_as_it_found_it(monkeypatch):
 
     import uvicorn
 
-    from proximo.core.perimeter.guard import serve
+    from proximo.core.doors.guard import serve
     before = signal.getsignal(signal.SIGTERM)
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
     serve(object(), "127.0.0.1", 1)
@@ -224,7 +224,7 @@ def test_serve_leaves_the_signal_handler_as_it_found_it(monkeypatch):
 
 
 def test_serving_a_badge_writes_the_cores_chain_and_never_loads_the_044_server(env):
-    """Lens, 2026-09-27 (BLOCKING): with PROXIMO_CALLER_KEYS_DIR set, the shared perimeter's
+    """With PROXIMO_CALLER_KEYS_DIR set, the shared perimeter's
     camera wrote `caller_arrived` through `server._ledger()`, so the FIRST protected request
     loaded the 0.44 server while this door's docstring said it never would; building the app was
     all the old closure test ever looked at. Now a real badge, a real request, a fresh
@@ -233,7 +233,7 @@ def test_serving_a_badge_writes_the_cores_chain_and_never_loads_the_044_server(e
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from proximo.core.perimeter.badge import public_jwk
+    from proximo.core.doors.badge import public_jwk
 
     pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
@@ -246,7 +246,7 @@ import asyncio, json, sys, httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from proximo.core.doors import mcphttp as f
-from proximo.core.perimeter.badge import mint_badge
+from proximo.core.doors.badge import mint_badge
 async def go():
     app = f.build_app(token="t0k")
     hdr = {{"Authorization": "Bearer t0k",

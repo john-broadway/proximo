@@ -22,8 +22,8 @@ import os
 
 import pytest
 
-from proximo.core import engine, rawdoor, spine
 from proximo.core.doors import mcp as door
+from proximo.core.engine import engine, rawdoor, spine
 
 NODE = "pve1"
 VMID = "101"
@@ -196,7 +196,7 @@ def test_every_agent_read_is_classified_untrusted():
 
 
 def test_the_bare_agent_passthrough_returns_guest_bytes_so_it_is_untrusted_and_fenced(box, monkeypatch):
-    # Lens A, BLOCKING: the bare POST runs ANY QGA command (get-users, get-osinfo...), so its
+    # the bare POST runs ANY QGA command (get-users, get-osinfo...), so its
     # answer is guest-authored like the GET reads; it is a mutation, but its bytes are not ours.
     bare = f"/nodes/{NODE}/qemu/{VMID}/agent"
     _on(monkeypatch)
@@ -211,11 +211,11 @@ def test_the_bare_agent_passthrough_returns_guest_bytes_so_it_is_untrusted_and_f
 @pytest.mark.parametrize("allow,vmid,opens", [
     ("10", "101", False), ("101", "10", False), ("1", "101", False), ("01", "101", False),
     ("101", "1010", False), ("10,1", "101", False), ("202, 101", "101", True), ("101", "101", True),
-    # lens on f4a9896: a numeric or glob matcher survived the first eight
+    # a numeric or glob matcher survived the first eight
     ("101", "0101", False), ("0101", "101", False), ("1*", "101", False), ("101,202", "202", True),
 ])
 def test_the_allowlist_matches_whole_vmids_never_a_substring(box, monkeypatch, allow, vmid, opens):
-    # Lens A, NON-BLOCKING: a substring match planted in agent_refusal stayed green; this is its control.
+    # a substring match planted in agent_refusal stayed green; this is its control.
     _on(monkeypatch, allow=allow)
     p = f"/nodes/{NODE}/qemu/{vmid}/agent/get-users"
     assert engine.govern(engine.resolve("pve", "GET", p), cfg=box, path=p).allowed is opens

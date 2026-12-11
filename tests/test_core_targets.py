@@ -3,7 +3,7 @@
 The engine already governed a `wire.Plane` (its own arm pair, its forbid, its rate, its name on
 every receipt as `remote`); the doors never handed it one, so the core reached only the env box
 while this host runs two live estates. These pin the door half: the selector resolves through
-`proximo.core.registry`, the call dials the target's base_url and nothing else, the receipt names
+`proximo.core.engine.registry`, the call dials the target's base_url and nothing else, the receipt names
 the box, the target's arm pair (not the env's) decides a mutation, an unknown name is refused
 without listing the registry, the shell lanes never dial the env host for a remote box, and the
 selector is advertised only where a registry exists.
@@ -16,11 +16,12 @@ import os
 
 import pytest
 
-from proximo.core import engine, registry, wire
 from proximo.core.doors import cli
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
-from proximo.core.mcpcompat import tool_input_schema
+from proximo.core.doors.mcpcompat import tool_input_schema
+from proximo.core.engine import engine, registry
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 ENV_URL = "https://env-box.invalid:8006/api2/json"
 EAST_URL = "https://east-box.invalid:8006/api2/json"
@@ -179,7 +180,7 @@ def test_the_shell_door_takes_target(estates, capsys):
 def test_a_diagnosis_on_a_target_never_dials_this_hosts_shell(estates, monkeypatch):
     """B5's split, class-checked for the diagnosis: with the node shell lane ON, a remote box's
     host probes must not run over this host's ssh. The lane is named closed, nothing dials ssh."""
-    from proximo.core import shell
+    from proximo.core.vendor import shell
     monkeypatch.setenv("PROXIMO_ENABLE_NODE_SHELL", "1")
     monkeypatch.setenv("PROXIMO_SSH_TARGET", "root@env-box.invalid")
     dialed_ssh = []
@@ -190,7 +191,7 @@ def test_a_diagnosis_on_a_target_never_dials_this_hosts_shell(estates, monkeypat
     assert {d[0] for d in estates["dialed"]} == {EAST_URL}
 
 
-# --- lens 3 (2026-10-05) ----------------------------------------------------------------------
+# --- ----------------------------------------------------------------------
 
 @pytest.mark.parametrize("registry_set", [False, True], ids=["no-registry", "registry"])
 def test_an_undeclared_argument_is_refused_and_nothing_dials(estates, monkeypatch, registry_set):
@@ -220,7 +221,7 @@ def test_the_rest_door_answers_an_undeclared_argument_with_a_400(estates, monkey
 def test_a_container_diagnosis_on_a_target_never_dials_this_hosts_shell(estates, monkeypatch):
     """The container lane, alongside the node lane above: with exec opted in for every container,
     a remote box's container probes must not run over this host's ssh."""
-    from proximo.core import shell
+    from proximo.core.vendor import shell
     monkeypatch.setenv("PROXIMO_ENABLE_EXEC", "1")
     monkeypatch.setenv("PROXIMO_CT_ALLOWLIST", "*")
     monkeypatch.setenv("PROXIMO_SSH_TARGET", "root@env-box.invalid")

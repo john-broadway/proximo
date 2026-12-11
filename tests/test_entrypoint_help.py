@@ -24,7 +24,7 @@ def _no_estate(monkeypatch):
 @pytest.mark.parametrize(("mod", "prog", "flag", "env", "port"), [
     ("proximo.core.doors.http", "proximo-http", "--help", "PROXIMO_HTTP_", "41242"),
     ("proximo.core.doors.mcphttp", "proximo-mcp-http", "-h", "PROXIMO_MCP_HTTP_", "41243"),
-    ("proximo.core.doors.a2a", "proximo-a2a", "--help", "PROXIMO_A2A_", "41241"),
+    ("proximo.core.doors.a2a.door", "proximo-a2a", "--help", "PROXIMO_A2A_", "41241"),
 ])
 def test_a_network_door_answers_help_with_usage_and_returns_zero(mod, prog, flag, env, port, capsys):
     import importlib  # noqa: PLC0415

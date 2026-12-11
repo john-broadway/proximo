@@ -3,7 +3,7 @@
 
     PROXIMO_HTTP_HOST=0.0.0.0 PROXIMO_HTTP_TOKEN_FILE=/etc/proximo/door.token proximo-http
 
-One perimeter, not two: the app is `proximo.core.perimeter.rest.build_app` handed the core's dispatch
+One perimeter, not two: the app is `proximo.core.doors.rest.build_app` handed the core's dispatch
 (`proximo.core.doors.dispatch.Core`, the six tools of `doors/mcp.py`) and the core's row writer, so
 the Host guard, the cross-origin guard, the bearer check, the badge camera, the OpenAPI document and
 the 400/404/502 mapping are the bytes the 0.44 REST face runs, with the core's engine behind them
@@ -21,8 +21,8 @@ from typing import Any
 
 from proximo.core.doors.dispatch import Core
 from proximo.core.doors.network import main_of, recorder
-from proximo.core.errors import ProximoError
-from proximo.core.words import at_start
+from proximo.core.engine.errors import ProximoError
+from proximo.core.engine.words import at_start
 
 FACE = "http"
 PROG = "proximo-http"
@@ -41,7 +41,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
               allowed_hosts: list[str] | None = None) -> Any:
     """The ASGI app: the core's six tools behind the shared REST perimeter."""
     try:
-        from proximo.core.perimeter.rest import build_app as perimeter
+        from proximo.core.doors.rest import build_app as perimeter
     except ImportError as e:
         raise ProximoError(_HELP) from e
     words = at_start(bearer=bool(token))    # read at build, said once; served behind the bearer only

@@ -19,8 +19,9 @@ import os
 import httpx
 import pytest
 
-from proximo.core import consult, engine, estate
-from proximo.core.errors import ProximoError
+from proximo.core.engine import consult, engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import estate
 
 DELETE = ("pve", "DELETE", "/nodes/{node}/storage/{storage}/content/{volume}")
 VOL = "/nodes/pve1/storage/local-lvm/content/vm-101-disk-0"
@@ -240,17 +241,6 @@ def test_a_failed_resources_read_is_incomplete(armed_plane, monkeypatch):
     assert "503" in c["why"]
 
 
-def test_a_resources_answer_over_the_doors_cap_is_incomplete_not_fewer_guests(armed_plane, monkeypatch):
-    """The size law cuts or summarises a read over the door's cap; the consult never reads a cut
-    list as the whole estate."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1152")          # the floor (rawdoor.CAP_FLOORS); 30 guests are over it
-    many = [{"id": f"qemu/{i}", "type": "qemu", "vmid": i, "node": "pve1", "name": f"g{i}", "status": "running"}
-            for i in range(100, 130)]
-    _serve(monkeypatch, _estate_answers(guests=many, configs={}))
-    c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
-    assert c["complete"] is False and c["raise_to"] == "destructive" and "cap" in c["why"]
-
-
 def test_the_read_budget_stops_a_big_estate_and_says_so(armed_plane, monkeypatch):
     """The planted control for the budget: one guest more than the budget allows is read no further."""
     guests = [{"id": f"qemu/{i}", "type": "qemu", "vmid": i, "node": "pve1", "name": f"g{i}"} for i in range(200, 205)]
@@ -278,15 +268,6 @@ def test_the_volumes_owner_is_read_first(armed_plane, monkeypatch):
     _serve(monkeypatch, _estate_answers(guests=guests, configs=configs))
     c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
     assert [a["guest"] for a in c["affects"]] == ["qemu/101"] and c["complete"] is False
-
-
-def test_the_affects_list_is_bounded_with_its_count(armed_plane, monkeypatch):
-    guests = [{"id": f"qemu/{i}", "type": "qemu", "vmid": i, "node": "pve1"} for i in range(400, 409)]
-    configs = {f"/nodes/pve1/qemu/{i}/config": {"scsi1": "local-lvm:vm-101-disk-0", "scsi0": f"nas:vm-{i}-disk-0"}
-               for i in range(400, 409)}
-    _serve(monkeypatch, _estate_answers(guests=guests, configs=configs))
-    c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
-    assert len(c["affects"]) == consult.AFFECTS_SHOWN and c["affects_total"] == 9
 
 
 def test_a_fenced_estate_is_still_read_and_the_plan_fences_the_names(armed_plane, monkeypatch):
@@ -445,8 +426,9 @@ def test_a_damaged_consult_column_refuses_every_address(monkeypatch):
     import gzip
 
     from conftest import _clear_data_caches
-    from proximo.core import apitree
-    doc = json.loads(gzip.decompress(apitree.resources.files("proximo.core").joinpath("proximo.json.gz").read_bytes()))
+    from proximo.core.vendor import apitree
+    doc = json.loads(gzip.decompress(
+        apitree.resources.files("proximo.core.vendor").joinpath("proximo.json.gz").read_bytes()))
     row = next(r for r in doc["rows"] if (r["product"], r["method"], r["path"]) == DELETE)
     row["consult"] = "no_such_judge"
     blob = gzip.compress(json.dumps(doc).encode())
@@ -458,7 +440,7 @@ def test_a_damaged_consult_column_refuses_every_address(monkeypatch):
         def read_bytes(self):
             return blob
     real = apitree.resources.files
-    monkeypatch.setattr(apitree.resources, "files", lambda pkg: _File() if pkg == "proximo.core" else real(pkg))
+    monkeypatch.setattr(apitree.resources, "files", lambda pkg: _File() if pkg == "proximo.core.vendor" else real(pkg))
     _clear_data_caches()
     try:
         with pytest.raises(ProximoError, match="proximo.json.gz.*consult"):
@@ -491,8 +473,8 @@ def test_a_volid_with_a_slash_reaches_the_judge_decoded(armed_plane, monkeypatch
     assert c["affects"][0]["via"] == ["virtio1"]
 
 
-# --- the lens (2026-10-25, lens/consult at c27d682): fail toward the worst case, everywhere ------------
-# Each test below began as a lens probe; the red ones were findings, folded here with the fix.
+# --- fail toward the worst case, everywhere ------------
+# Each test below began as a review probe; the red ones were findings, folded here with the fix.
 
 def test_a_permission_filtered_guest_list_is_not_complete(armed_plane, monkeypatch):
     """A token with Datastore.Allocate but no VM.Audit on /vms/101 can delete vm-101-disk-0 and not
@@ -590,7 +572,7 @@ def test_the_pending_read_is_served_whole_not_as_lean_rows(armed_plane, monkeypa
                     ("/nodes/pve2/lxc/105/pending", "all")]
     row = engine.resolve("pve", "GET", "/nodes/{node}/qemu/{vmid}/pending")
     rows = [{"key": "scsi1", "value": "local-lvm:vm-101-disk-1", "delete": 1}]
-    assert engine.project(rows, None) == [{"key": "scsi1", "value": "local-lvm:vm-101-disk-1"}]   # lean: delete gone
+    assert engine.project(rows, None) == rows                                # unnamed: the vendor's rows, delete kept
     assert engine.project(rows, "all") == rows and row.access == "read"
     # the pending reads are the untrusted channel the config reads are (records/taint.toml)
     assert row.untrusted and engine.resolve("pve", "GET", "/nodes/{node}/lxc/{vmid}/pending").untrusted
@@ -659,41 +641,7 @@ def test_an_envelope_cut_by_the_door_is_not_whole(env):
     assert consult._data_of(env) == (False, None)
 
 
-def test_a_resources_list_cut_by_rows_is_incomplete(armed_plane, monkeypatch):
-    """Rows carrying their own content (a unique tag each) are cut by rows, not summarised: the
-    envelope has `data` (the rows that fit), `truncated` and `returned`."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1152")          # the floor; 30 tagged guests are over it
-    many = [{"id": f"qemu/{i}", "type": "qemu", "vmid": i, "node": "pve1", "tags": f"t{i}x{i}"}
-            for i in range(100, 130)]
-    _serve(monkeypatch, _estate_answers(guests=many, configs={}))
-    env = engine.execute(engine.resolve("pve", "GET", "/cluster/resources"), {"type": "vm"}, cfg=armed_plane,
-                         path="/cluster/resources")
-    assert "data" in env and env.get("returned"), env
-    c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
-    assert c["complete"] is False and "cap" in c["why"]
-
-
 # --- the budget, in guests ------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("name_len,tags,expect_min", [(6, None, 40), (20, "prod;web", 30)])
-def test_the_number_of_guests_one_resources_read_holds(name_len, tags, expect_min):
-    """Measured at the cap the consult's reads get (its READ_OPTIONS ask for the evaluation cap), not
-    the model's answer cap: a judge reads for its own verdict."""
-    cap = engine.rawdoor.evaluation_cap() if consult.READ_OPTIONS.get("evaluating") else None
-    def row(i):
-        r = {"id": f"qemu/{i}", "type": "qemu", "vmid": i, "node": "pve1", "name": f"g{i}".ljust(name_len, "x"),
-             "status": "running", "template": 0, "cpu": 0.01, "maxmem": 2 ** 31, "mem": 2 ** 30, "uptime": 99999,
-             "maxdisk": 2 ** 35, "disk": 0, "netin": 1, "netout": 1, "diskread": 1, "diskwrite": 1, "maxcpu": 2}
-        if tags:
-            r["tags"] = tags
-        return r
-    fits = 0
-    for n in range(1, 120):
-        if engine.rawdoor.bounded(engine.project([row(1000 + i) for i in range(n)], None), cap) is not None:
-            break
-        fits = n
-    assert fits >= expect_min
-
 
 def test_94_guests_complete_95_incomplete(armed_plane, monkeypatch):
     """A resources read, a permissions read, one pending read per guest: 94 guests fit the 96 reads."""
@@ -721,9 +669,7 @@ def _realistic(i, node="pve-node-01"):
             "diskread": 1, "diskwrite": 1, "tags": "prod;web", "pool": "prod", "hastate": "started"}
 
 
-#: THE CAP THE CONSULT READS AT, stated, not inherited from the door's default: 6 KiB, the door's
-#: evaluation cap (an operator's PROXIMO_RAW_MAX_BYTES wins over it, so setting it here gives the
-#: consult this cap before and after the evaluation cap lands in `consult.READ_OPTIONS`).
+#: A CAP AN OPERATOR MAY SET (PROXIMO_RAW_MAX_BYTES), 6 KiB: the consult's own reads are whole under it.
 CONSULT_CAP = 6 * 1024
 
 
@@ -741,12 +687,11 @@ def test_an_estate_of_60_guests_is_judged_whole_at_the_cap_the_consult_reads_at(
     assert c["complete"] is True and c["reads"] == 62, c.get("why")
     assert c["affects"] == [{"guest": "qemu/101", "name": "web", "node": "pve-node-01", "via": ["scsi0"],
                              "effect": c["affects"][0]["effect"]}]
-    assert engine.rawdoor.bounded(engine.project(guests, None)) is not None     # lean: cut
 
 
 def test_at_the_doors_defaults_60_guests_are_judged_whole(armed_plane, monkeypatch):
-    """No cap variable set: the consult reads for its own verdict, never for a model, so its reads get the
-    door's evaluation cap (READ_OPTIONS), not the model's answer cap, which holds about a dozen guests."""
+    """No cap variable set: the consult reads for its own verdict (READ_OPTIONS), and its reads are whole,
+    not sized by the answer cap, which holds about a dozen guests."""
     monkeypatch.delenv("PROXIMO_RAW_MAX_BYTES", raising=False)
     monkeypatch.delenv("PROXIMO_RAW_MAX_TOKENS", raising=False)
     guests = [_realistic(i) for i in range(1000, 1059)] + [{**_realistic(101), "name": "web"}]
@@ -756,16 +701,6 @@ def test_at_the_doors_defaults_60_guests_are_judged_whole(armed_plane, monkeypat
     assert consult.READ_OPTIONS == {"evaluating": True}
     c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
     assert c["complete"] is True and c["reads"] == 62, c.get("why")
-
-
-def test_at_a_smaller_cap_the_same_estate_reads_loud_never_quiet(armed_plane, monkeypatch):
-    """At 3 KiB (a smaller default the door may ship) 60 guests do not fit one resources read: the
-    consult says incomplete at the worst case, naming the cap; it never reads a cut list as all."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", str(3 * 1024))
-    guests = [_realistic(i) for i in range(1000, 1060)]
-    _serve(monkeypatch, _estate_answers(guests=guests, configs={}))
-    c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
-    assert c["complete"] is False and c["raise_to"] == "destructive" and "read cap" in c["why"]
 
 
 # --- the judge vs the vendor's volid spellings -------------------------------------------------------
@@ -862,7 +797,8 @@ def test_a_guest_authored_name_is_cut_on_the_section(armed_plane, monkeypatch):
     _serve(monkeypatch, _estate_answers(guests=guests, configs={
         "/nodes/pve1/qemu/101/config": {"scsi0": "local-lvm:vm-101-disk-0", "name": "x" * 500}}))
     c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
-    assert c["affects"][0]["name"] == "x" * consult._TEXT
+    assert c["affects"][0]["name"] == "x" * 500                              # the section: whole
+    assert consult.on_the_receipt(c)["affects"][0]["name"] == "x" * consult._TEXT   # the receipt's copy: cut
 
 
 def test_a_consult_at_the_same_tier_keeps_the_authored_reason():
@@ -918,7 +854,7 @@ def test_the_build_refuses_a_fanout_read_the_door_does_not_serve(records, monkey
 def test_the_build_refuses_a_read_the_door_does_not_serve(records, monkeypatch, which):
     """A gated read (the agent lane) and an excluded one (a protocol tunnel) are not reads a
     consult may make, even when the estate were taught to consume them."""
-    from proximo.core import apitree
+    from proximo.core.vendor import apitree
     other = "gate" if which == "excluded" else "excluded"
     row = next(r for r in apitree.published()["rows"]
                if r["product"] == "pve" and r["method"] == "GET" and r[which] and not r[other])
@@ -973,7 +909,7 @@ def test_the_receipt_says_it_was_seen_at_execute(armed_plane, monkeypatch):
 
 
 def test_a_consulted_plan_marks_the_session_tainted(armed_plane, monkeypatch):
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_TAINT_TRACK", "1")
     audit_dir = os.path.dirname(os.environ["PROXIMO_AUDIT_LOG"])
     assert not spine.is_tainted(audit_dir)
@@ -985,7 +921,7 @@ def test_a_consulted_plan_marks_the_session_tainted(armed_plane, monkeypatch):
 
 
 def test_a_failed_taint_mark_is_an_incomplete_consult(armed_plane, monkeypatch):
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_TAINT_TRACK", "1")
     monkeypatch.setattr(spine, "mark_tainted", lambda *a, **k: (_ for _ in ()).throw(OSError("ro")))
     _serve(monkeypatch, _estate_answers())
@@ -998,7 +934,7 @@ def test_a_taint_wall_refuses_the_delete_whichever_ran_first(armed_plane, monkey
     """PROXIMO_TAINT_FORBID naming the delete. The consult's reads are untrusted and mark the
     session (design rule 7), so the call they judged meets the wall: refused when its plan ran
     first, and refused when execute's own consult did the marking. Never sent either way."""
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_TAINT_FORBID", "DELETE")
     w = _serve(monkeypatch, _estate_answers())
     audit_dir = os.path.dirname(os.environ["PROXIMO_AUDIT_LOG"])
@@ -1047,7 +983,7 @@ def test_the_plan_fences_everything_built_from_guest_text(armed_plane, monkeypat
     assert "IGNORE" not in json.dumps({k: v for k, v in out.items() if k != "consult"})
 
 
-# --- lens 2 (6fe82bf): the pending rows, the guests a token cannot see, the marker, the fence ------------
+# --- the pending rows, the guests a token cannot see, the marker, the fence ------------
 
 def _one_guest(monkeypatch, rows, vol="/nodes/pve1/storage/local-lvm/content/vm-101-disk-1", perms=SIGHTED):
     _serve(monkeypatch, {"/cluster/resources": [{"type": "qemu", "vmid": 101, "node": "pve1", "status": "running"}],
@@ -1102,13 +1038,13 @@ def test_a_pending_row_with_a_key_that_is_no_name_is_a_gap_not_a_crash(armed_pla
     assert c["affects"] and c["complete"] is False and "pending row 0 is not a" in c["why"]
 
 
-def test_a_cut_pending_read_is_incomplete(armed_plane, monkeypatch):
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1152")          # the floor; the description alone is over it
+def test_a_pending_read_with_a_3000_character_description_is_read_whole(armed_plane, monkeypatch):
+    """The pending read is judged whole: the consult is complete, and the volume's owner raises the tier."""
     vol = _one_guest(monkeypatch, [{"key": "scsi0", "value": "local-lvm:vm-101-disk-0"},
                                    {"key": "description", "value": "d" * 3000},
                                    {"key": "scsi1", "value": "local-lvm:vm-101-disk-1"}])
     c = consult.run(_delete_row(), vol, {}, armed_plane, None)
-    assert c["complete"] is False and c["raise_to"] == "destructive"
+    assert c["complete"] is True and c["raise_to"] == "destructive"
 
 
 #: a token whose whole map defines /vms and holds nothing there (a NoAccess on /vms)
@@ -1170,17 +1106,16 @@ def test_a_permission_map_that_cannot_be_read_is_incomplete(armed_plane, monkeyp
     assert "/access/permissions" in c["why"]
 
 
-def test_a_permission_map_over_the_read_cap_is_loud_never_sighted(armed_plane, monkeypatch):
-    """A token with very many ACL paths (about 170 bytes each live) passes the door's read cap: the
-    map is cut, and a cut map is never 'sees every guest'."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", str(6 * 1024))
+def test_a_permission_map_past_6_kib_is_read_whole(armed_plane, monkeypatch):
+    """A token with very many ACL paths (about 170 bytes each live): its map past 6 KiB is read whole and
+    the consult is complete."""
     big = {"/": {"VM.Audit": 1}, "/vms": {"VM.Audit": 1},
            **{f"/vms/{i}": {"VM.Audit": 1, "VM.Config.Disk": 1, "VM.PowerMgmt": 1, "VM.Console": 1, "VM.Backup": 1,
                             "VM.Snapshot": 1, "VM.GuestAgent.Audit": 1} for i in range(1000, 1050)}}
     assert len(json.dumps(big)) > 6 * 1024
     _serve(monkeypatch, _estate_answers(perms=big))
     c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
-    assert c["complete"] is False and c["raise_to"] == "destructive" and "read cap" in c["why"]
+    assert c["complete"] is True and c["raise_to"] == "destructive"
 
 
 def test_the_permissions_read_counts_against_the_budget(armed_plane, monkeypatch):
@@ -1224,7 +1159,7 @@ def test_the_taint_wall_holds_when_the_section_never_said_untrusted(armed_plane,
     """TAINT_FORBID=DELETE, no plan first. A consult read marks the session BEFORE its wire; if the
     read then fails, or the consult fails after its reads landed, the section carries no
     `untrusted`. The marker is the evidence: execute judges again and refuses. Never sent."""
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_TAINT_FORBID", "DELETE")
     if break_it == "the read fails at the wire":
         w = _serve(monkeypatch, {"/cluster/resources": _http(500), VOL: {"format": "raw"}})
@@ -1268,7 +1203,7 @@ def test_an_unarmed_plan_in_a_clean_session_names_no_wall(armed_plane, monkeypat
 def test_a_rate_refusal_after_the_consult_spent_its_reads_and_sent_nothing(armed_plane, monkeypatch):
     """The accepted cost of consulting before the spend: a call the rate gate then refuses has made
     its consult reads. Nothing is sent, and the grant (none here) is not spent."""
-    from proximo.core import spine
+    from proximo.core.engine import spine
     w = _serve(monkeypatch, _estate_answers())
     monkeypatch.setattr(spine, "reserve_rate", lambda *a, **k: spine.Refusal("rate", "rate"))
     with pytest.raises(ProximoError, match="rate"):
@@ -1308,7 +1243,7 @@ def test_a_permission_map_missing_from_the_estate_is_never_sight_of_every_guest(
     assert c["complete"] is False and "could not be read" in c["why"]
 
 
-# --- lens 3 (f682e80): a deeper ACL, the blame, the coupling, the shapes ------------------------------------
+# --- a deeper ACL, the blame, the coupling, the shapes ------------------------------------
 
 def _spy_execute(monkeypatch):
     seen = []
@@ -1354,12 +1289,9 @@ def test_a_guest_hidden_by_a_deeper_acl_is_not_read_free(armed_plane, monkeypatc
     assert c["complete"] is False and c["raise_to"] == "destructive" and "/vms/<id>" in c["why"]
 
 
-@pytest.mark.parametrize("cap,whole", [(6 * 1024, False), (16 * 1024, True)])
-def test_one_guest_with_long_notes_and_the_read_cap(armed_plane, monkeypatch, cap, whole):
-    """PVE allows notes up to 8 KiB. About 7 KB of them make that guest's pending read pass a 6 KiB
-    cap (the door's default today and its evaluation cap), so every content delete reads loud
-    there; a cap the read fits under reads it whole."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", str(cap))
+def test_one_guest_with_long_notes_is_read_whole(armed_plane, monkeypatch):
+    """PVE allows notes up to 8 KiB. A guest's pending read carrying about 7 KB of them is read whole,
+    and the content delete is judged complete."""
     configs = {"/nodes/pve1/qemu/101/config": {"scsi0": "local-lvm:vm-101-disk-0", "description": "n" * 7000},
                "/nodes/pve2/lxc/105/config": {"rootfs": "local-lvm:vm-105-disk-0"}}
     vol = "/nodes/pve1/storage/local-lvm/content/vm-105-disk-9"
@@ -1367,10 +1299,7 @@ def test_one_guest_with_long_notes_and_the_read_cap(armed_plane, monkeypatch, ca
     answers[vol] = {"format": "raw"}
     _serve(monkeypatch, answers)
     c = consult.run(_delete_row(), vol, {}, armed_plane, None)
-    if whole:
-        assert c["complete"] is True and c["raise_to"] is None
-    else:
-        assert c["complete"] is False and c["raise_to"] == "destructive" and "cut" in c["why"]
+    assert c["complete"] is True and c["raise_to"] is None
 
 
 def _unarmed(monkeypatch):
@@ -1390,31 +1319,8 @@ def test_an_unarmed_plan_names_the_consent_coupling_wall(armed_plane, monkeypatc
     assert "this plan's own consult reads marked the session" in wall["reason"]
 
 
-@pytest.mark.parametrize("forbid", [None, "DELETE"])
-def test_the_wall_reaches_the_model_whole_under_the_exit_ceiling(armed_plane, monkeypatch, forbid):
-    """The wall an unarmed plan names is what arming would meet: it leaves the door WHOLE (never clipped,
-    never replaced by the over-cap shape), with whose reads marked the session, and the plan still fits
-    its exit ceiling. The plan's own sentence points at the wall instead of repeating it."""
-    from proximo.core import rawdoor, spine
-    if forbid:
-        monkeypatch.setenv("PROXIMO_TAINT_FORBID", forbid)
-    else:
-        monkeypatch.setenv("PROXIMO_TAINT_REQUIRE_CONSENT", "1")
-    _unarmed(monkeypatch)
-    _serve(monkeypatch, _estate_answers())
-    sent = rawdoor.finish("proximo_plan", engine.plan(_delete_row(), {}, VOL, cfg=armed_plane))
-    assert "over_cap" not in sent, sent
-    assert len(json.dumps(sent, separators=(",", ":"), ensure_ascii=False)) <= rawdoor.CEILINGS["plan"]
-    (wall,) = sent["also_refused"]
-    whole = (spine.taint_refusal(os.path.dirname(os.environ["PROXIMO_AUDIT_LOG"]), "pve", "DELETE",
-                                 rawdoor.canonical(VOL), {}) if forbid
-             else spine.taint_consent_refusal(os.path.dirname(os.environ["PROXIMO_AUDIT_LOG"])))
-    assert wall["reason"] == f"{whole.reason} (this plan's own consult reads marked the session)"
-    assert "sha256:" not in wall["reason"] and "trimmed" not in sent
-
-
 def test_a_wall_from_before_the_plan_is_not_blamed_on_its_consult(armed_plane, monkeypatch):
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_TAINT_FORBID", "DELETE")
     spine.mark_tainted(os.path.dirname(os.environ["PROXIMO_AUDIT_LOG"]), "earlier")
     _unarmed(monkeypatch)
@@ -1424,7 +1330,7 @@ def test_a_wall_from_before_the_plan_is_not_blamed_on_its_consult(armed_plane, m
 
 
 def test_a_plan_already_refused_for_taint_carries_no_duplicate_wall(armed_plane, monkeypatch):
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_TAINT_FORBID", "DELETE")
     spine.mark_tainted(os.path.dirname(os.environ["PROXIMO_AUDIT_LOG"]), "earlier")
     _serve(monkeypatch, _estate_answers())
@@ -1459,7 +1365,7 @@ def test_require_consent_with_a_consent_dir_is_said_on_the_plan(armed_plane, mon
 def test_a_contain_trip_during_the_consult_is_named_not_blamed_on_the_consult(armed_plane, monkeypatch):
     """The second govern re-runs every pillar. A containment trip between the two refuses with the
     contain pillar's own words; the consult's reads are not blamed (the marker did not refuse)."""
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_TAINT_TRACK", "1")
     calls = {"n": 0}
     real = spine.contain_refusal
@@ -1507,13 +1413,10 @@ def _live_shaped_map():
     return perms
 
 
-@pytest.mark.parametrize("cap,whole", [(6 * 1024, True), (3 * 1024, False)])
-def test_a_live_shaped_permission_map_and_the_read_cap(armed_plane, monkeypatch, cap, whole):
-    """20 paths, about 3.6 KB: whole at 6 KiB (the cap the consult reads at, today's default and the
-    door's evaluation cap), cut at 3 KiB. Cut is loud, never sighted."""
+def test_a_live_shaped_permission_map_is_read_whole(armed_plane, monkeypatch):
+    """20 paths, about 3.6 KB: the map is read whole and the consult is complete."""
     perms = _live_shaped_map()
     assert len(perms) == 20 and 3000 < len(json.dumps(perms, separators=(",", ":"))) < 4200
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", str(cap))
     _serve(monkeypatch, _estate_answers(perms=perms))
     c = consult.run(_delete_row(), VOL, {}, armed_plane, None)
-    assert c["complete"] is whole, c.get("why")
+    assert c["complete"] is True, c.get("why")

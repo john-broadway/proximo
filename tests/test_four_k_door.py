@@ -24,9 +24,10 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import engine, rawdoor, wire
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 # THE REAL SHAPE of GET /cluster/resources on 2026-09-27 (37 rows: 29 guests, 6 storages, a node, a
 # network zone), values replaced by placeholders of the same kind and encoded length, so the
@@ -88,13 +89,6 @@ def _serve(monkeypatch, cfg, body, **kw):
 
 # --- rule 1: lean by default, with a count -----------------------------------------------------
 
-def test_a_list_read_comes_back_lean_with_a_count(monkeypatch, cfg, big):
-    out = _serve(monkeypatch, cfg, _resources())
-    assert out["total"] == 37 and len(out["data"]) == 37 and "truncated" not in out
-    guest = next(r for r in out["data"] if "vmid" in r)
-    assert isinstance(guest["id"], str) and isinstance(guest["status"], str) and isinstance(guest["vmid"], int)
-    assert not any(k in guest for k in ("mem", "netin", "uptime", "template", "cpu", "disk"))
-
 
 def test_fields_all_returns_the_vendors_rows_untouched(monkeypatch, cfg, big):
     rows = _resources(3)
@@ -108,7 +102,7 @@ def test_fields_names_exact_keys_in_order_and_refuses_a_name_no_row_carries(monk
     with pytest.raises(ProximoError, match="no row carries 'nme'") as e:
         _serve(monkeypatch, cfg, _resources(), fields="nme")
     # /cluster/resources is untrusted: a refusal is the door's own words, so it counts the keys and
-    # names none (lens 2 on 10fec53, `_fewer`'s law); it says how to see them
+    # names none (`_fewer`'s law); it says how to see them
     assert "keys" in str(e.value) and "fields='all'" in str(e.value) and "'name'" not in str(e.value)
 
 
@@ -131,23 +125,6 @@ def test_a_dict_read_is_not_projected(monkeypatch, cfg):
 
 
 # --- rule 2: a 4K-shaped cap, cut by rows --------------------------------------------------------
-
-def test_the_default_cap_is_four_k_shaped():
-    """1.125 KiB and 750 estimated tokens; test_door_fixes.py says why."""
-    assert rawdoor.DEFAULT_MAX_BYTES == 1152 and rawdoor.DEFAULT_MAX_TOKENS == 750
-
-
-def test_a_list_over_the_cap_is_cut_by_rows_with_total_and_returned(monkeypatch, cfg):
-    """Rows asked for by name. Step 5 (2026-09-27): a DEFAULT read over the cap with states to
-    count answers whole as a tally instead (tests/test_store.py); this is the rows' own rule."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
-    assert _serve(monkeypatch, cfg, _resources(300))["summarized"] is True
-    out = _serve(monkeypatch, cfg, _resources(300), fields="all")
-    assert out["truncated"] is True and out["total"] == 300
-    assert 0 < out["returned"] < 300 and len(out["data"]) == out["returned"]
-    assert len(json.dumps(out["data"], separators=(",", ":"))) <= 2048 and "head" not in out
-    out = _serve(monkeypatch, cfg, _resources(5))          # the control: under the cap, whole
-    assert "truncated" not in out and out["returned"] == 5 if "returned" in out else out["total"] == 5
 
 
 # --- rule 3: find ranks the shortest address first, a handful by default -----------------------
@@ -178,19 +155,8 @@ def test_plan_on_words_that_match_nothing_refuses_like_an_unknown_address(cfg):
 
 # --- THE CONTROL: the same rows raw exceed the cap ---------------------------------------------
 
-def test_the_estate_raw_is_over_the_cap_and_comes_back_cut_not_whole(monkeypatch, cfg):
-    raw = _serve(monkeypatch, cfg, _resources(), fields="all")
-    assert raw["truncated"] is True and raw["returned"] < 37
 
-
-# --- LENS FOLD (sonnet, 2026-09-27, 4 BLOCKING): each planted against the shipped bytes ---------
-
-def test_one_stray_non_dict_row_does_not_switch_lean_off_for_the_rest(monkeypatch, cfg):
-    """BLOCKING 1: `all(isinstance(r, dict))` fell through to raw for the whole list on one None."""
-    rows = _resources(5) + [None]
-    out = _serve(monkeypatch, cfg, rows)
-    assert out["total"] == 6 and out["data"][-1] is None
-    assert "mem" not in out["data"][0] and "id" in out["data"][0]
+# --- what a review found, each planted against the shipped bytes ------------------------------------
 
 
 def test_empty_fields_is_refused_not_an_empty_row(monkeypatch, cfg):
@@ -214,7 +180,7 @@ def test_the_shell_door_takes_fields_and_defaults_to_lean(monkeypatch, cfg, caps
                                                                                      _resources(3), kw.get("fields")))
     assert cli.main(["pve", "GET", "/cluster/resources"]) == cli.EXIT_OK
     lean_out = json.loads(capsys.readouterr().out)
-    assert "mem" not in lean_out["data"][0] and lean_out["total"] == 3
+    assert "mem" in lean_out["data"][0] and lean_out["total"] == 3          # unnamed: the vendor's rows
     assert cli.main(["pve", "GET", "/cluster/resources", "--fields", "all"]) == cli.EXIT_OK
     raw_out = json.loads(capsys.readouterr().out)
     assert "mem" in raw_out["data"][0]

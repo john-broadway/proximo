@@ -24,7 +24,10 @@
 # Why notes and not defaults: 0.44.2 sent `unique=1` on a restore unless it judged the restore in
 # place, by parsing the archive's volid for its source VMID. That is a client changing what the
 # vendor's call does; the core shows what the call will do and leaves the call alone.
-# Opening a line is John's hand, by name.
+# A note is for what the vendor publishes NOWHERE. Where the vendor's own schema says it (a default,
+# a limit, a parameter's sentence), the plan shows the vendor's words (`published`) and no note is
+# written: a fact about how the vendor acts is the vendor's to state (John, 2026-11-27). A note's
+# `why` quotes the vendor's source, or says that the vendor publishes nothing about it.
 [note]
 "pve:POST /nodes/{node}/qemu" = [
   { given = ["archive"], not_given = ["unique"], says = "this restore keeps the backup's MAC and SMBIOS UUID. Right for rebuilding the same guest in place; for a copy beside a guest that may still run, pass unique=1, or two guests share one identity on the network.", why = "Vendor: unique 'Assign a unique random ethernet address.' qemu-server restores netN and smbios1 from the archive unless unique is set. Measured on PVE 9.2.2: a restore to a new VMID without unique kept the source's MAC and SMBIOS UUID, unique=1 gave new ones (#82, #100). [Claude, 2026-10-24; John: approved]" },

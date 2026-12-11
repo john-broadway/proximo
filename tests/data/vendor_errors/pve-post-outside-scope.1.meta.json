@@ -1,0 +1,9 @@
+{
+ "body_bytes": 51,
+ "content_type": "application/json;charset=UTF-8",
+ "http_version": "HTTP/1.1",
+ "method": "POST",
+ "path": "/api2/json/nodes/pve-test4/qemu",
+ "reason_phrase": "Permission check failed",
+ "status": 403
+}

@@ -18,9 +18,9 @@ import os
 
 import pytest
 
-from proximo.core import ledger as L
 from proximo.core.doors import mcp as door
-from proximo.core.ledger import LedgerConfig, ledger_key, open_ledger
+from proximo.core.engine import ledger as L
+from proximo.core.engine.ledger import LedgerConfig, ledger_key, open_ledger
 
 
 def _rows(path):

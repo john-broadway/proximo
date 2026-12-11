@@ -14,7 +14,7 @@ import os
 import httpx
 import pytest
 
-from proximo.core import doctor, engine, envfile, reach, spine
+from proximo.core.engine import doctor, engine, envfile, reach, spine
 
 MARK = "zq9x-secret-marker"
 
@@ -230,7 +230,7 @@ def test_with_every_lane_closed_an_unreadable_ledger_is_said_and_the_door_starts
 
 
 def test_a_row_that_cannot_be_written_refuses_the_start_when_a_lane_is_open(lane, monkeypatch):
-    from proximo.core.ledger import AuditLedger  # noqa: PLC0415
+    from proximo.core.engine.ledger import AuditLedger  # noqa: PLC0415
 
     def boom(self, *a, **k):
         raise OSError("disk full")
@@ -315,7 +315,7 @@ def test_first_with_history_with_every_lane_closed_is_recorded_but_not_unproven(
 
 def test_a_ledger_that_held_receipts_but_no_reach_row_is_first_with_history(lane):
     """The upgrade case, and the same shape as a wipe that kept some rows: said, not assumed clean."""
-    from proximo.core.ledger import LedgerConfig, open_ledger  # noqa: PLC0415
+    from proximo.core.engine.ledger import LedgerConfig, open_ledger  # noqa: PLC0415
     open_ledger(LedgerConfig.from_env()).record("session_start", target="face/stdio", detail={})
     lane(ct="101", exec_on=True)
     _greet()
@@ -325,7 +325,7 @@ def test_a_ledger_that_held_receipts_but_no_reach_row_is_first_with_history(lane
 def test_a_sealed_rotation_archive_is_followed_for_the_last_reach_row(lane, monkeypatch):
     """An unkeyed ledger is sealed and rotated by open_ledger at the start: the live log is then
     empty of reach rows, and the widening must still be named against the archive's last row."""
-    from proximo.core.ledger import AuditLedger  # noqa: PLC0415
+    from proximo.core.engine.ledger import AuditLedger  # noqa: PLC0415
     lane(ct="101", exec_on=True)
     lanes = reach.current()
     AuditLedger(os.environ["PROXIMO_AUDIT_LOG"]).record(           # an unkeyed 0.44-era chain with a reach row
@@ -399,7 +399,7 @@ def test_the_stdio_door_records_the_grant_before_session_start_and_refuses_when_
     assert ran == []
 
 
-@pytest.mark.parametrize("modname,prefix", [("mcphttp", "MCP_HTTP"), ("http", "HTTP"), ("a2a", "A2A")])
+@pytest.mark.parametrize("modname,prefix", [("mcphttp", "MCP_HTTP"), ("http", "HTTP"), ("a2a.door", "A2A")])
 def test_every_network_door_records_the_grant_before_it_serves(lane, monkeypatch, modname, prefix):
     import importlib
 
@@ -567,7 +567,7 @@ def test_a_lane_that_is_closed_is_not_mirrored(box, lane, monkeypatch):
 
 
 def test_a_mirror_whose_address_is_not_served_is_skipped_never_a_crash(box, lane, monkeypatch):
-    from proximo.core.errors import ProximoError  # noqa: PLC0415
+    from proximo.core.engine.errors import ProximoError  # noqa: PLC0415
     lane(ct="101", exec_on=True)
     monkeypatch.setenv("PROXIMO_REACH_PRIVILEGE", "VM.Console")
     real = engine.resolve

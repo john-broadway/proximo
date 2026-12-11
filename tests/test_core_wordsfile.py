@@ -1,6 +1,6 @@
-"""The one reader for the operator's words refuses on doubt (`core/wordsfile.py`).
+"""The one reader for the operator's words refuses on doubt (`core/engine/wordsfile.py`).
 
-The lens on PR #124 pointed the instructions variable at a 0600 token file, at a symlink to it and
+A review on PR #124 pointed the instructions variable at a 0600 token file, at a symlink to it and
 at `/proc/self/environ`: each was served verbatim to every client, and doctor called the token
 file healthy. It pointed it at a named pipe and the door hung with no message. Those probes are
 the first tests here, red before the reader existed.
@@ -13,8 +13,8 @@ import sys
 
 import pytest
 
-from proximo.core import wordsfile
-from proximo.core.wordsfile import Refused
+from proximo.core.engine import wordsfile
+from proximo.core.engine.wordsfile import Refused
 
 TOKEN = "root@pam!agent=6f1c0b9e-0000-4000-8000-000000000000\n"  # noqa: S105 -- a made-up token's shape
 CAP = 64
@@ -146,7 +146,7 @@ def test_a_named_pipe_never_blocks_the_read(tmp_path):
     """In a child with a clock: a reader that opens the pipe blocking would hang this suite."""
     pipe = tmp_path / "pipe.md"
     os.mkfifo(pipe)
-    code = ("import sys; from proximo.core import wordsfile\n"
+    code = ("import sys; from proximo.core.engine import wordsfile\n"
             "try:\n    wordsfile.read(sys.argv[1], 64)\n"
             "except wordsfile.Refused as e:\n    print(e.kind)\n")
     done = subprocess.run([sys.executable, "-c", code, str(pipe)], capture_output=True, text=True,  # noqa: S603
@@ -156,7 +156,7 @@ def test_a_named_pipe_never_blocks_the_read(tmp_path):
 
 def test_the_ledger_at_its_default_path_is_never_served(tmp_path, monkeypatch):
     """No variable names it: the ledger and its key are where the core puts them by default."""
-    from proximo.core import ledger
+    from proximo.core.engine import ledger
     log = tmp_path / "state" / "audit.log"
     log.parent.mkdir()
     log.write_text("{}\n")
@@ -214,7 +214,7 @@ def test_a_variable_that_names_no_file_and_the_root_guard_nothing(tmp_path, monk
 
 @pytest.mark.skipif(not os.path.exists("/proc/self/environ"), reason="no procfs on this platform")
 def test_the_process_environment_is_never_served(tmp_path):
-    """`fstat` calls it a regular file; it holds every secret in the environment (the #124 lens)."""
+    """`fstat` calls it a regular file; it holds every secret in the environment (the #124 review)."""
     assert _refusal("/proc/self/environ", 1 << 20).kind == wordsfile.NOT_REGULAR
     link = tmp_path / "rules.md"
     link.symlink_to("/proc/self/environ")
@@ -222,7 +222,7 @@ def test_the_process_environment_is_never_served(tmp_path):
 
 
 def test_a_registry_that_is_set_and_unreadable_proves_nothing_so_nothing_is_served(tmp_path, monkeypatch):
-    from proximo.core import registry
+    from proximo.core.engine import registry
     monkeypatch.setenv(registry.ENV, str(tmp_path / "absent-targets.toml"))
     words = tmp_path / "rules.md"
     words.write_text("Site rules.\n")
@@ -265,7 +265,7 @@ def test_a_platform_that_cannot_say_where_the_open_file_is_serves_nothing(tmp_pa
 
 @pytest.mark.parametrize("root", ["/proc", "/sys", "/dev"])
 def test_each_kernel_filesystem_is_refused_by_where_the_opened_file_really_is(tmp_path, monkeypatch, root):
-    """One case per root, so dropping any of the three goes red (the lens's mutation of `/dev` did not)."""
+    """One case per root, so dropping any of the three goes red (the review's mutation of `/dev` did not)."""
     path = tmp_path / "words.md"
     path.write_text("text")
     assert wordsfile.read(str(path), 100) == "text"                     # the control: served where it is

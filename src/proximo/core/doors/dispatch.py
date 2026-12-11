@@ -23,10 +23,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from proximo.core import rawdoor
-from proximo.core.errors import ProximoError
-from proximo.core.words import NONE as NO_WORDS
-from proximo.core.words import Words
+from proximo.core.engine import rawdoor
+from proximo.core.engine.errors import ProximoError
+from proximo.core.engine.words import NONE as NO_WORDS
+from proximo.core.engine.words import Words
 
 
 class DispatchError(Exception):
@@ -34,14 +34,15 @@ class DispatchError(Exception):
 
     404 unknown tool · 400 malformed request · 502 the tool ran and failed. `message` is safe to
     return to the caller: our own structural sentence, a `ProximoError`'s text, or a type name, and
-    SEALED HERE, at construction (`rawdoor.refusal_text`: escaped, at most the refusal ceiling in
-    bytes), so the REST and A2A faces cannot hand back a refusal the MCP doors would have cut."""
+    SEALED HERE, at construction (`rawdoor.plain`: escaped), so the REST and A2A faces hand back a
+    refusal as the MCP doors do."""
 
-    def __init__(self, status: int, message: str) -> None:
-        message = rawdoor.refusal_text(str(message))
+    def __init__(self, status: int, message: str, shape: dict[str, Any] | None = None) -> None:
+        message = rawdoor.plain(str(message))
         super().__init__(message)
         self.status = status
         self.message = message
+        self.shape = shape          # a call that ran and whose answer cannot be written: `unwritable.shape`
 
 
 async def list_on(instance: Any) -> list[Any]:
@@ -65,7 +66,7 @@ def _chain(exc: BaseException) -> list[BaseException]:
 
 async def call_on(instance: Any, name: Any, arguments: Any) -> dict[str, Any]:
     """Run one tool of *instance* and return plain JSON, or raise `DispatchError`."""
-    from proximo.core.mcpcompat import in_process_result, tool_input_schema
+    from proximo.core.doors.mcpcompat import in_process_result, tool_input_schema
 
     if not isinstance(name, str):
         # A list or dict name out of a malformed message would be an unhashable lookup: a 400 that
@@ -75,16 +76,22 @@ async def call_on(instance: Any, name: Any, arguments: Any) -> dict[str, Any]:
         raise DispatchError(400, "request params must be a JSON object")
     tool = next((t for t in await list_on(instance) if t.name == name), None)
     if tool is None:
-        raise DispatchError(404, f"unknown tool {rawdoor.quote(name, 40)}")
+        try:
+            rawdoor.check_input("name", name)         # the length is said, the name is not quoted
+        except ProximoError as e:
+            raise DispatchError(404, str(e)) from None
+        raise DispatchError(404, f"unknown tool {repr(rawdoor.plain(name))}")
     schema = tool_input_schema(tool)
     required = schema.get("required", []) if isinstance(schema, dict) else []
     missing = [r for r in required if r not in arguments]
     if missing:
         raise DispatchError(400, f"missing required param(s): {sorted(missing)}")
     try:
-        result = await instance.call_tool(name, arguments)
+        from proximo.core.doors.mcpcompat import answered_as_text
+        with answered_as_text():                 # this caller writes the answer as text itself (rawdoor.dumps)
+            result = await instance.call_tool(name, arguments)
     except Exception as e:  # noqa: BLE001 -- every escape is classified below, none re-raised
-        from proximo.core.mcpcompat import ToolError
+        from proximo.core.doors.mcpcompat import ToolError
         if not isinstance(e, ToolError):
             raise DispatchError(502, f"internal error: {type(e).__name__}") from None
         chain = _chain(e)
@@ -95,11 +102,12 @@ async def call_on(instance: Any, name: Any, arguments: Any) -> dict[str, Any]:
         # THE FIRST ProximoError, not the root: the spine raises its sentence `from` the vendor's
         # or the stdlib's exception ("pve is not configured on this Proximo (...)" from a
         # RuntimeError, 17 such sites), and walking to the root reduced every one of them to the
-        # cause's type name (lens 1, 2026-10-04). The MCP doors stop at the first; so does this.
+        # cause's type name. The MCP doors stop at the first; so does this.
         spoken = next((c for c in chain if isinstance(c, ProximoError)), None)
         if spoken is not None:
-            raise DispatchError(502, f"tool {rawdoor.quote(name, 40)} failed: {spoken}") from None
-        raise DispatchError(502, f"tool {rawdoor.quote(name, 40)} failed: {type(chain[-1]).__name__}") from None
+            raise DispatchError(502, f"tool {repr(rawdoor.plain(name))} failed: {spoken}",
+                                getattr(spoken, "shape", None)) from None
+        raise DispatchError(502, f"tool {repr(rawdoor.plain(name))} failed: {type(chain[-1]).__name__}") from None
     return normalize(in_process_result(result))
 
 

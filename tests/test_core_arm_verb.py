@@ -17,8 +17,8 @@ import time
 import httpx
 import pytest
 
-from proximo.core import wire
 from proximo.core.doors import cli, mcp
+from proximo.core.vendor import wire
 
 SIG = "Zm9v0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab"
 
@@ -98,7 +98,7 @@ def test_arm_creates_the_served_tokens_directory_on_a_fresh_state_dir(box, termi
 
 
 def test_two_arms_racing_on_a_fresh_state_dir_both_arm(box, terminal, monkeypatch, capsys):
-    """Lens 3: the loser of a mkdir race found the directory the winner made and failed rc 3 with no token.
+    """The loser of a mkdir race found the directory the winner made and failed rc 3 with no token.
     The race is replayed by hand: isdir answers False, then mkdir finds the directory there."""
     served = box / "state2" / "served" / "token"
     (box / "state2").mkdir()
@@ -174,7 +174,7 @@ def test_disarm_refuses_when_the_read_only_source_is_a_jobs_write_token(box, ter
 def test_the_control_the_engine_reads_the_ticket_on_the_next_call(box, terminal):
     """The verb is only worth having if the predicate the engine runs reads the file the verb
     wrote: armed after `arm`, not armed after `disarm`, no restart."""
-    from proximo.core import arm  # noqa: PLC0415
+    from proximo.core.vendor import arm  # noqa: PLC0415
 
     class Cfg:
         product = "pve"
@@ -191,7 +191,7 @@ def test_the_control_the_engine_reads_the_ticket_on_the_next_call(box, terminal)
 
 def test_an_exposed_read_only_source_refuses_like_every_other_secret_by_path(box, capsys):
     """0.44 installed from a group- or world-readable source and called it ADVISORY; the core
-    refuses it, the floor `refuse_exposed_secret` gives every secret loaded by path (lens round 2)."""
+    refuses it, the floor `refuse_exposed_secret` gives every secret loaded by path."""
     (box / "ro.tok").chmod(0o644)
     before = (box / "served.tok").read_text()
     assert cli.main(["disarm"]) == 3
@@ -202,7 +202,7 @@ def test_an_exposed_read_only_source_refuses_like_every_other_secret_by_path(box
 
 @pytest.mark.parametrize("switch", ["PROXIMO_SURFACES", "PROXIMO_SCOPE_PATH", "PROXIMO_ARM_TTL"])
 def test_a_retired_switch_never_keeps_write_authority_live(box, terminal, switch, monkeypatch, capsys):
-    """Lens 2 (10-18): the shell door refused retired switches before the verbs, so `disarm`
+    """The shell door refused retired switches before the verbs, so `disarm`
     could not drop write authority and `doctor` could not say why. Disarm and doctor run past
     it; arm still refuses, since the operator may believe the retired gate bounds the ticket."""
     assert cli.main(["arm"]) == 0
@@ -218,7 +218,7 @@ def test_a_retired_switch_never_keeps_write_authority_live(box, terminal, switch
 
 
 def test_disarm_never_asks_the_vendor(box, monkeypatch, capsys):
-    from proximo.core import engine  # noqa: PLC0415
+    from proximo.core.engine import engine  # noqa: PLC0415
     monkeypatch.setattr(engine, "_client", lambda *a, **k: (_ for _ in ()).throw(AssertionError("dialled")))
     monkeypatch.setattr(wire.httpx, "Client", lambda **kw: (_ for _ in ()).throw(AssertionError("dialled")))
     assert cli.main(["disarm"]) == 0

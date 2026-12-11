@@ -78,7 +78,7 @@ def needs_vocabulary() -> list[str]:
     """Every `needs` the core can put on a refusal, swept from the code (tests/test_needs_are_documented.py
     holds the docs to the same sweep): a `Refusal(...)`'s first argument, a `Verdict(...)`'s third, a
     `needs=` keyword, a `"needs":` dict key, and the opt-in lanes, which refuse under their own name."""
-    from proximo.core import spine
+    from proximo.core.engine import spine
     found = set(spine._LANES)
     for py in (ROOT / "src" / "proximo" / "core").rglob("*.py"):
         for n in ast.walk(ast.parse(py.read_text())):
@@ -112,7 +112,7 @@ def _shape(answer: Any, depth: int = 2) -> Any:
 
 def _authored() -> list[str]:
     """Every authored sentence a refusal can quote (a tier's why, a held line), longest first."""
-    from proximo.core import engine
+    from proximo.core.engine import engine
     said = {s for row in engine.table().values() for s in (row.why, row.held) if s}
     return sorted(said, key=len, reverse=True)
 
@@ -128,7 +128,7 @@ def _words(text: str, scratch: str) -> str:
 
 
 def _answer(server: Any, name: str, args: dict[str, Any], scratch: str) -> Any:
-    from proximo.core import mcpcompat
+    from proximo.core.doors import mcpcompat
     try:
         result = asyncio.run(server.call_tool(name, args))
     except Exception as exc:          # a refusal reaches the client as its own words
@@ -201,8 +201,9 @@ def _build(scratch: str) -> dict[str, Any]:
     os.mkdir(os.path.join(scratch, "consent"), 0o700)
     with open(os.path.join(scratch, "trip"), "w") as f:
         f.write("tripped by the door contract's sample\n")
-    from proximo.core import engine, mcpcompat
     from proximo.core.doors import mcp as door
+    from proximo.core.doors import mcpcompat
+    from proximo.core.engine import engine
 
     server = door.build_server()
     tools = []

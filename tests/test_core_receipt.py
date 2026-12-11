@@ -17,8 +17,8 @@ import pathlib
 
 import pytest
 
-from proximo.core import doctor, receipt
 from proximo.core.doors import cli
+from proximo.core.engine import doctor, receipt
 
 # One identifier of every kind a support thread must not carry. Each is asserted ABSENT from
 # the output and PRESENT in the unredacted report (the control).
@@ -45,7 +45,7 @@ PLANTED = {
 
 
 def _report() -> dict:
-    """The doctor's own shape (core/doctor.py `run`), with the estate planted in every place it
+    """The doctor's own shape (core/engine/doctor.py `run`), with the estate planted in every place it
     could ride: structured fields, ACL path samples, vendor error text and the flags."""
     return {
         "doctor": "proximo-core",
@@ -178,7 +178,8 @@ def test_the_missing_env_var_names_are_the_diagnosis_and_stay_but_only_as_env_na
 
 
 def test_the_vocabularies_are_held_to_the_core():
-    from proximo.core import spine, wire
+    from proximo.core.engine import spine
+    from proximo.core.vendor import wire
     assert receipt.LANES == frozenset(spine._LANES)
     assert receipt.PRODUCTS == frozenset(wire.PRODUCTS)
 
@@ -384,7 +385,7 @@ def test_the_plain_doctor_is_unchanged_and_deny_alone_is_a_usage_error(monkeypat
 def test_the_real_doctor_through_the_verb_leaks_nothing(monkeypatch, capsys, tmp_path):
     """Not a planted dict: the live `doctor.run` against a plane whose host and token path carry
     markers, its read answered by a stand-in wire that fails with the host in the text."""
-    from proximo.core import engine
+    from proximo.core.engine import engine
     tok = tmp_path / "zq-token-file"
     tok.write_text("zq-secret-bytes")
     tok.chmod(0o600)
@@ -406,7 +407,7 @@ def test_the_real_doctor_through_the_verb_leaks_nothing(monkeypatch, capsys, tmp
     assert "proximo receipt" in out and "fingerprint" in out
 
 
-# --- the fold after the second lens ---------------------------------------------------------------
+# --- the fold after the second review -------------------------------------------------------------
 
 @pytest.mark.parametrize("bare", ["zqmark", "ZQ-MARK", "zqmark.example", "9.2.2.zqmark", "192.168.1", "172.16.1",
                                   "10.1.2", "256.1.1", "999.1", "9"])

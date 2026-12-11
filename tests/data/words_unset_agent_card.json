@@ -12,7 +12,7 @@
   "application/json",
   "text/plain"
  ],
- "description": "The ethical Proxmox operator agent — one governed core, three faces (MCP, A2A, API). Every mutation is planned, audited, and reversible by construction.",
+ "description": "The ethical Proxmox operator agent: one governed core, three faces (MCP, A2A, API). Every mutation is planned, audited, and reversible by construction. Read the last part of a result for the exact answer: application/json text, as REST writes it. The data part before it is present only when it holds the same values.",
  "name": "Proximo",
  "securityRequirements": [
   {
@@ -46,7 +46,7 @@
    ]
   },
   {
-   "description": "READ-ONLY: run a GET by /path, or by words with no slash. args = query parameters (params: old name). Rows come lean with a total; fields='all' or 'name,status' for others; over the cap you get counts and a next line. since='24h': what changed, from the door's snapshots. wait=N on .../tasks/{upid}/status waits up to N s (max 600). diagnose=true on a node or guest path: health and advisory flags. Credentials come back withheld.",
+   "description": "READ-ONLY: run a GET by /path, or by words with no slash. args = query parameters (params: old name). The vendor's data comes whole; fields='name,status' keeps only those keys. since='24h': what changed, from the door's snapshots. wait=N on .../tasks/{upid}/status waits up to N s (max 600). diagnose=true on a node or guest path: health and advisory flags. Credentials come back withheld.",
    "id": "proximo_read",
    "name": "proximo_read",
    "tags": [

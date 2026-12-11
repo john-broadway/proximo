@@ -13,10 +13,12 @@ import sys
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 
-from proximo.core import engine, spine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 
 class Recorder:
@@ -68,7 +70,7 @@ def _refusals():
     return [r for r in _rows() if r["action"] == "core.refuse"]
 
 
-#: The plan's `vendor_door` asks the vendor what the token holds (core/maynever.py). A test about
+#: The plan's `vendor_door` asks the vendor what the token holds (core/vendor/maynever.py). A test about
 #: the plan's look at its target counts that read apart, never hides it.
 DOOR_READ = "/access/permissions"
 
@@ -129,7 +131,7 @@ def test_a_secret_shaped_argument_never_reaches_the_ledger_raw(armed, monkeypatc
 
 
 def test_the_secret_name_rule_covers_the_vendors_credential_names():
-    """Lens 5: `totp`, `otp` and the plural `authorized-tokens` slipped past the name rule; the
+    """`totp`, `otp` and the plural `authorized-tokens` slipped past the name rule; the
     deleted pbs TFA wrapper kept `totp` out of its plan on purpose. Word-bounded, so `hotplug`
     and `keyboard` stay readable."""
     hidden = ("password", "cipassword", "root-password-hashed", "secret", "secret_key", "totp", "otp",
@@ -481,7 +483,7 @@ def test_two_racing_spends_of_one_grant_one_wins(armed, monkeypatch, tmp_path):
 def test_a_spend_the_ledger_cannot_hold_touches_nothing_and_keeps_the_grant(armed, monkeypatch):
     # A full disk or a lost key at the spend row: the write is REQUIRED, so nothing reaches the
     # wire, and the marker is rolled back so the operator's one approval is not burned unreceipted
-    from proximo.core import ledger
+    from proximo.core.engine import ledger
     cfg, rec, tmp, grants, row, cid = _consent_box(armed, monkeypatch)
     (grants / cid).write_text("")
     real = ledger.AuditLedger.record
@@ -716,7 +718,7 @@ def test_consent_refusal_spends_no_rate_budget(armed, monkeypatch):
 def test_a_client_that_cannot_be_built_spends_nothing_and_is_receipted(armed, monkeypatch, access):
     """A config error (pmg credential AND password mode set; a secret file group can read) raised
     from building the client, AFTER consent was consumed and a rate slot reserved: the operator's
-    one-shot grant burned for nothing and no row said why (lens 2026-09-28). The client is built
+    one-shot grant burned for nothing and no row said why. The client is built
     before anything is spent now, and a build that fails is a refusal on the ledger."""
     cfg, rec, tmp = armed
     grants = tmp / "grants"
@@ -724,7 +726,7 @@ def test_a_client_that_cannot_be_built_spends_nothing_and_is_receipted(armed, mo
     monkeypatch.setenv("PROXIMO_CONSENT_DIR", str(grants))
     monkeypatch.setenv("PROXIMO_RATE_MAX", "1")
 
-    from proximo.core.secretfile import register_secret
+    from proximo.core.engine.secretfile import register_secret
     register_secret("PLANTEDSECRET4242")
 
     def broken(product, c=None):
@@ -753,7 +755,7 @@ def test_a_client_that_cannot_be_built_spends_nothing_and_is_receipted(armed, mo
 
 def test_on_a_read_the_taint_refusal_still_speaks_before_the_config_one(armed, monkeypatch):
     """A read spends nothing, so its client is built after the taint mark, and a box with both
-    faults reports `taint` as it always did (lens 2026-09-28: building first shadowed it)."""
+    faults reports `taint` as it always did (building first shadowed it)."""
     cfg, _rec, _ = armed
     monkeypatch.setenv("PROXIMO_TAINT_TRACK", "1")
 
@@ -778,7 +780,7 @@ def _http(status):
     import httpx
     req = httpx.Request("PUT", "https://pve.invalid:8006/api2/json/nodes/pve1/qemu/100/config")
     # the message the way httpx writes it: it names the URL, and the row must not (the control that
-    # a bare "no" could not give: a planted str(exc) stayed green, lens 2026-09-30)
+    # a bare "no" could not give: a planted str(exc) stayed green)
     msg = f"Client error '{status}' for url '{req.url}'"
     return httpx.HTTPStatusError(msg, request=req, response=httpx.Response(status, request=req))
 
@@ -834,24 +836,24 @@ class _Bad(int):
     (_Odd(True), None),        # a bool is not a status (it is an int to isinstance)
     (_Odd("403"), None),       # a string is not a status
     (_Odd(404), 404),
-    (_Odd(__import__("http").HTTPStatus.FORBIDDEN), 403),   # an IntEnum is a status (lens 2)
-    (_Odd(_Bad(403)), None),   # an int that will not count leaves the type alone, never the row unwritten (lens 4)
+    (_Odd(__import__("http").HTTPStatus.FORBIDDEN), 403),   # an IntEnum is a status
+    (_Odd(_Bad(403)), None),   # an int that will not count leaves the type alone, never the row unwritten
     (ConnectionError("down"), None),
 ])
 def test_wire_error_is_total_over_what_a_failure_can_carry(exc, status):
     row = spine.wire_error(exc)
     assert row["error"] == type(exc).__name__
     assert row.get("status") == status and set(row) <= {"error", "status"}
-    assert type(row.get("status", 0)) is int          # an IntEnum lands as the plain number (lens 3)
+    assert type(row.get("status", 0)) is int          # an IntEnum lands as the plain number
 
 
 def test_every_ledger_error_key_is_built_by_wire_error():
     """The class, not the seven sites: a ledger row that names an error under its own literal
-    (`"error": type(e).__name__`) records less than the rows beside it (pdm_fleet did, lens
+    (`"error": type(e).__name__`) records less than the rows beside it (pdm_fleet did, review
     2026-09-30). Any `detail=` dict or `Refusal(...)` dict in the package carrying that literal
     is the defect; the planted control is the pdm_fleet line put back. It sees LITERALS at the
     call site and nothing else: a row built by a helper and handed over under a name (the reach
-    mirror's was, lens 2) is the lens's to find, and gets a driven test of its own."""
+    mirror's was) is the review's to find, and gets a driven test of its own."""
     import ast
     from pathlib import Path
     src = Path(engine.__file__).resolve().parents[1]
@@ -949,7 +951,7 @@ def test_a_mutation_is_recorded_before_the_wire_and_closed_after(armed, monkeypa
     """SIGKILL between the call and the receipt used to leave nothing in the core. Now the
     chain holds an `executing` row with the whole preview and an intent, and the terminal row
     closes it; a stranded one is what `in_flight` finds."""
-    from proximo.core.ledger import in_flight
+    from proximo.core.engine.ledger import in_flight
     cfg, rec, _ = armed
     row = _config_row(monkeypatch)
     engine.execute(row, {"cores": "2"}, cfg=cfg, path=CFG_PATH)
@@ -962,21 +964,46 @@ def test_a_mutation_is_recorded_before_the_wire_and_closed_after(armed, monkeypa
     assert in_flight(_rows()) == []
 
 
-def test_a_wire_failure_closes_the_interval_as_error(armed, monkeypatch):
+def test_a_wire_failure_writes_its_error_row_and_ends_the_call_not_known_while_its_end_is_unknown(armed, monkeypatch):
+    """The error row ends the call either way: `never-sent` is known not to have landed; a failure after it may have
+    been sent (`unknown`) is not in flight, it ended not known, and `proximo doctor` lists it so."""
+    from proximo.core.engine.ledger import in_flight, not_known
     cfg, rec, _ = armed
     rec.fail = RuntimeError("boom")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ProximoError, match="not known whether the vendor took the call"):
         engine.execute(_config_row(monkeypatch), {"memory": "2048"}, cfg=cfg, path=CFG_PATH)
     rows = [r for r in _rows() if r["action"].startswith("core.")]
     assert [r["outcome"] for r in rows][-2:] == ["executing", "error"]
-    from proximo.core.ledger import in_flight
+    assert rows[-1]["detail"]["delivery"] == "unknown"
+    assert in_flight(_rows()) == [] and [c["intent"] for c in not_known(_rows())] == [rows[-2]["detail"]["intent"]]
+    rec.fail = httpx.ConnectError("refused")
+    with pytest.raises(httpx.ConnectError):
+        engine.execute(_config_row(monkeypatch), {"memory": "2048"}, cfg=cfg, path=CFG_PATH)
+    assert _rows()[-1]["detail"]["delivery"] == "never-sent" and in_flight(_rows()) == []      # this one closed too
+    assert len(not_known(_rows())) == 1                                                       # and is no not-known
+
+
+def test_a_call_that_failed_before_the_wire_sent_it_is_never_said_to_have_been_sent(armed, monkeypatch, tmp_path):
+    """The wire fails before its send (here the token file is gone when the PUT's headers are built): nothing went
+    to the vendor, so its error row says `never-sent`, it is not left in flight, and no door is told that the
+    request was sent."""
+    from proximo.core.engine.ledger import in_flight
+    cfg, rec, _ = armed
+    gone = wire.client("pve", wire.Plane("pve", "http://127.0.0.1:9/api2/json", str(tmp_path / "gone")))
+
+    def call(method, path, params=None):
+        return {} if method == "GET" else gone.call(method, path, params)   # the capture reads; the PUT fails
+    rec.call = call
+    with pytest.raises(FileNotFoundError):
+        engine.execute(_config_row(monkeypatch), {"memory": "2048"}, cfg=cfg, path=CFG_PATH)
+    assert _rows()[-1]["action"] == "core.error" and _rows()[-1]["detail"]["delivery"] == "never-sent", _rows()[-1]
     assert in_flight(_rows()) == []
 
 
 def test_a_stranded_executing_row_is_visible(armed, monkeypatch):
     """CONTROL for the pre-record: kill the process between the wire and the receipt (here:
     the recorder raises BaseException the engine does not catch) and the row stays open."""
-    from proximo.core.ledger import in_flight
+    from proximo.core.engine.ledger import in_flight
     cfg, rec, _ = armed
 
     class Died(BaseException):
@@ -1005,7 +1032,7 @@ def test_undo_captures_the_published_read_of_the_same_address(armed, monkeypatch
     assert undo[0]["detail"]["before"] == {"memory": 1024, "cores": 2}
     assert undo[0]["detail"]["read"] == "GET /nodes/{node}/qemu/{vmid}/config"
     assert out["undo"] == {"captured": True, "read": "GET /nodes/{node}/qemu/{vmid}/config",
-                           "id": undo[0]["entry_hash"][:12]}        # the capture's id, for a restore (B2)
+                           "id": undo[0]["entry_hash"][:12]}        # the capture's id, for a restore
 
 
 def test_undo_says_so_when_the_vendor_publishes_no_read(armed, monkeypatch):
@@ -1075,10 +1102,10 @@ def test_plan_reports_the_pillars_and_touches_nothing(armed, monkeypatch, tmp_pa
     assert out["noop"] is False
 
 
-# --- lens round 1 (2026-09-22): what the suite did not cover -------------------------------------
+# --- what the suite did not cover -------------------------------------
 
 def test_a_ledger_that_cannot_be_written_blocks_the_mutation(armed, monkeypatch):
-    """LENS B1. `_record` was best-effort for EVERYTHING, so a box whose ledger could not be
+    """`_record` was best-effort for EVERYTHING, so a box whose ledger could not be
     opened ran the mutation with zero trace and handed back a normal envelope. A refusal may
     go unrecorded (it refuses anyway); a MUTATION with no `executing` row must not run."""
     cfg, rec, tmp = armed
@@ -1101,7 +1128,7 @@ def test_a_read_still_answers_when_the_ledger_cannot_be_written(armed, monkeypat
 
 
 def test_a_symlinked_or_irregular_grant_is_not_a_grant(armed, monkeypatch):
-    """LENS non-blocking 3: a symlink to any fresh file, or a directory, at the grant path read
+    """Non-blocking 3: a symlink to any fresh file, or a directory, at the grant path read
     as a grant. A grant is a REGULAR file the operator placed, nothing else."""
     cfg, rec, tmp = armed
     grants = tmp / "grants"
@@ -1132,7 +1159,7 @@ def test_tightest_cap_wins_and_a_garbled_target_cap_refuses_everything():
 
 
 def test_a_garbled_target_window_refuses_everything_never_reads_as_unset(tmp_path):
-    """Lens 4 (2026-09-23): a target `rate_window <= 0` was read as "unset, default 60s", and with
+    """A target `rate_window <= 0` was read as "unset, default 60s", and with
     no rate_max beside it the window was never looked at: (None, -1) came back UNBOUNDED. 0.44's
     `_rate_candidate` calls a non-positive window garbled and collapses the box to 0 (fail-closed),
     and so does the spine now. The env cap and its window are not overridden by the garble."""

@@ -14,8 +14,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import apitree, engine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import apitree, wire
 
 
 @dataclass(frozen=True)
@@ -235,7 +236,7 @@ def test_executing_a_template_path_is_refused_rather_than_sent_to_the_wire(monke
         engine.execute(row, {}, cfg=cfg, path="/nodes/{node}/status")
 
 
-# --- what the adversarial lens found, pinned as classes ---------------------------------------
+# --- what the adversarial review found, pinned as classes ---------------------------------------
 
 @pytest.mark.parametrize("plane,path", [
     ("pve", "//nodes/pve1/status"),            # httpx collapses -> a DIFFERENT published read
@@ -256,7 +257,7 @@ def test_a_spelling_that_the_url_layer_would_rewrite_is_refused(plane, path):
     Each of these resolved to an innocuous published read and was ALLOWED, while the bytes that
     would have gone to the wire named something else. The pbs three are the sharp ones: they
     governed as `GET /nodes/{node}` and would have reached `/backup` and `/reader`, the wire
-    protocol handshakes that `excluded` exists to refuse. Found by an adversarial lens, not by
+    protocol handshakes that `excluded` exists to refuse. Found by an adversarial review, not by
     this suite, which is why the fix is one shared checker rather than eleven patches.
     """
     with pytest.raises(ProximoError, match="malformed path"):
@@ -265,7 +266,7 @@ def test_a_spelling_that_the_url_layer_would_rewrite_is_refused(plane, path):
 
 def test_the_core_and_the_raw_door_share_ONE_copy_of_the_hardening():
     """Two copies of a rule are one check, and the copy always loses. Same function, both doors."""
-    from proximo.core import rawdoor
+    from proximo.core.engine import rawdoor
     assert rawdoor.reject_malformed is engine.rawdoor.reject_malformed
     for bad in ("//a", "/a/../b", "/a b", "/a?x=1", "/a#f"):
         with pytest.raises(ProximoError, match="malformed path"):
@@ -284,7 +285,7 @@ def test_a_tier_outside_the_vocabulary_is_not_a_tier(value):
     assert not (isinstance(value, str) and value in engine.TIERS)
     row = engine.resolve("pve", "DELETE", "/nodes/pve1/qemu/101")
     armed = engine.Row(**{**row.__dict__, "tier": value})
-    from proximo.core import arm as ag
+    from proximo.core.vendor import arm as ag
     real, ag.arm_state = ag.arm_state, lambda cfg=None: ag.ArmGateState(True, True, None)
     try:
         verdict = engine.govern(armed)
@@ -296,7 +297,7 @@ def test_a_tier_outside_the_vocabulary_is_not_a_tier(value):
 def test_an_authored_tier_authorizes_only_the_armed_case():
     row = engine.resolve("pve", "DELETE", "/nodes/pve1/qemu/101")
     tiered = engine.Row(**{**row.__dict__, "tier": "destructive"})
-    from proximo.core import arm as ag
+    from proximo.core.vendor import arm as ag
     real = ag.arm_state
     try:
         ag.arm_state = lambda cfg=None: ag.ArmGateState(True, False, "disarmed")
@@ -340,7 +341,7 @@ class Recorder:
 
 @pytest.fixture
 def armed(monkeypatch):
-    from proximo.core import arm as ag
+    from proximo.core.vendor import arm as ag
     monkeypatch.setattr(ag, "arm_state", lambda cfg=None: ag.ArmGateState(True, True, None))
 
 
@@ -458,14 +459,16 @@ def test_the_why_rides_from_the_file_into_the_plan(tiers_file):
 
 
 def test_no_guessed_family_draft_ships_any_more():
-    """The guessed 15-family draft is deleted. A lens showed two of its fifteen lines tiered a
+    """The guessed 15-family draft is deleted. A review showed two of its fifteen lines tiered a
     family other than the one their comment reasoned about, and adopting it whole opened 360
     mutating addresses in one `cp`. The harvested address-level file replaces it."""
     from importlib import resources
-    assert not resources.files("proximo.core").joinpath("tiers.draft.toml").is_file()
+    from pathlib import Path
+    core = Path(str(resources.files("proximo.core")))
+    assert core.is_dir() and not list(core.rglob("tiers.draft.toml"))     # in no folder of the core
 
 
-# --- the second lens round. M7 first: NONE of the tier wiring was driven from real TOML -------
+# --- the second review round. First: NONE of the tier wiring was driven from real TOML -------
 
 @pytest.fixture
 def tiers_file(records):
@@ -555,7 +558,7 @@ def test_the_numbered_form_of_an_indexed_parameter_is_accepted():
     for name in ("net0", "net31"):
         assert engine.check_args(row, {"vmid": "101", name: "virtio"})
     # `net[n]` is how the vendor WRITES the parameter, not a spelling Proxmox accepts. A later
-    # lens caught this test asserting the defect its own subject was written to remove.
+    # review caught this test asserting the defect its own subject was written to remove.
     for name in ("net[n]", "netfoo"):
         with pytest.raises(ProximoError, match="does not publish"):
             engine.check_args(row, {"vmid": "101", name: "virtio"})
@@ -632,7 +635,7 @@ def test_a_shell_door_receipt_does_not_rotate_the_mcp_doors_keyed_chain(tmp_path
     `AuditLedger(path)`, so `open_ledger` read the file as unkeyed, sealed the whole keyed chain
     into an archive and started over with ONE row. "Same ledger" was the same file only.
     """
-    from proximo.core.ledger import LedgerConfig, open_ledger
+    from proximo.core.engine.ledger import LedgerConfig, open_ledger
     cfg = LedgerConfig(audit_log_path=str(tmp_path / "audit.log"))
     open_ledger(cfg).record("mcp.row", target="/x", mutation=False, outcome="ok", detail={})
     row = engine.resolve("pve", "GET", "/nodes/x/status")
@@ -656,7 +659,7 @@ def test_plan_prints_json_a_script_can_parse(capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["allowed"] is False and out["needs"] in ("arm", "tier")
     assert isinstance(out["published_parameters"], dict) and out["parameters_more"] >= 1
-    assert "purge" not in out["published_parameters"] and "fields=" in out["next"]
+    assert "purge" not in out["published_parameters"] and "--fields" in out["next"]     # the shell's spelling
     assert cli.main(["pve", "DELETE", "/nodes/x/qemu/1", "--plan", "--fields", "purge"]) == cli.EXIT_REFUSED
     out = json.loads(capsys.readouterr().out)
     assert "purge" in out["published_parameters"] and "description" in out["published_parameters"]["purge"]
@@ -665,7 +668,7 @@ def test_plan_prints_json_a_script_can_parse(capsys):
 # --- a config for another plane answers for another plane -------------------------------------
 
 def test_a_config_for_another_plane_is_refused_at_govern_and_at_the_wire(monkeypatch, tmp_path):
-    """Lens, 2026-09-22: a pve Plane whose served token equalled its own arm source was handed to
+    """A pve Plane whose served token equalled its own arm source was handed to
     a tiered pbs mutation. govern() asked the PVE box whether it was armed, said yes, and execute()
     dialled the PVE host with the PVE token while the envelope and the receipt said pbs."""
     served, source = tmp_path / "served", tmp_path / "arm-source"
@@ -707,14 +710,11 @@ def test_a_read_over_the_cap_is_reported_not_served_and_its_head_is_withheld(mon
     monkeypatch.setattr(engine, "_client", lambda product, c=None: _Body(big))
     out = engine.execute(engine.resolve("pve", "GET", "/nodes/{node}/syslog"), {}, cfg=cfg, ledger_cfg=cfg,
                          path="/nodes/pve1/syslog")
-    # 2026-09-27, the 4K door: a LIST over the cap is cut by rows with its count, never a head
-    assert out["truncated"] is True and out["cap"] == 4096 and out["bytes"] > 4096 and "head" not in out
-    assert out["total"] == 500 and 0 < out["returned"] < 500 and len(out["data"]) == out["returned"]
+    assert out["data"] == big and out["total"] == 500 and "truncated" not in out and "head" not in out
     monkeypatch.setattr(engine, "_client", lambda product, c=None: _Body(big[:3]))   # the control: under the cap
     out = engine.execute(engine.resolve("pve", "GET", "/nodes/{node}/syslog"), {}, cfg=cfg, ledger_cfg=cfg,
                          path="/nodes/pve1/syslog")
-    # lean by default: `n` is a counter and goes, `t` is a name and stays
-    assert out["data"] == [{"t": r["t"]} for r in big[:3]] and out["total"] == 3 and "truncated" not in out
+    assert out["data"] == big[:3] and out["total"] == 3 and "truncated" not in out     # the vendor's rows
 
 
 def test_the_head_of_a_truncated_read_is_cut_from_the_withheld_body(monkeypatch, cfg):
@@ -724,13 +724,13 @@ def test_the_head_of_a_truncated_read_is_cut_from_the_withheld_body(monkeypatch,
     pmg = EstateCfg("pmg", "https://unreachable.invalid:8006/api2/json", "/dev/null", audit_log_path=cfg.audit_log_path)
     out = engine.execute(engine.resolve("pmg", "GET", "/config/fetchmail"), {}, cfg=pmg, ledger_cfg=pmg,
                          path="/config/fetchmail")
-    # 2026-09-27, step 5: over the cap with a state to count (`server`), the answer is the tally
-    # and the minority, built from the WITHHELD rows; the credential is still named, never served
-    assert out["summarized"] is True and out["tally"]["server"] == {"mail.example": 200}
+    # the rows whole, built from the WITHHELD rows; the credential is still named, never served
+    assert out["data"] == [{k: v for k, v in r.items() if k != "pass"} for r in rows]
     assert "HUNTER2" not in json.dumps(out) and out["withheld"] == ["pass"]
     out = engine.execute(engine.resolve("pmg", "GET", "/config/fetchmail"), {}, cfg=pmg, ledger_cfg=pmg,
-                         path="/config/fetchmail", fields="all")         # rows by name: the cut
-    assert out["truncated"] is True and "HUNTER2" not in json.dumps(out) and out["withheld"] == ["pass"]
+                         path="/config/fetchmail", fields="all")         # rows by name: the same rows
+    assert out["data"] == [{k: v for k, v in r.items() if k != "pass"} for r in rows]
+    assert "HUNTER2" not in json.dumps(out) and out["withheld"] == ["pass"]
 
 
 # --- a placeholder value that carries a slash: the vendor's `{cidr}` is ONE segment ------------
@@ -770,7 +770,7 @@ def test_a_raw_slash_in_a_value_is_refused_and_the_refusal_names_the_encoding():
     "/cluster/firewall/nosuchthing",                    # fewer segments than the nearest address
     "/nodes/pve1/qemu/101/config/extra/segment",        # three past /nodes/{node}/qemu/{vmid} (a typo)
     "/cluster/sdn/vnets/myvnet/ips/extra",              # one past a LITERAL tail (/cluster/sdn/vnets/{vnet}/ips)
-    "/access/users/root@pam/tfa/oops/extra/segment",    # the lens's own false positive
+    "/access/users/root@pam/tfa/oops/extra/segment",    # the review's own false positive
     "/cluster/acme/nosuch/x/extra",                     # one past /cluster/acme/account/{name}, prefix off
 ])
 def test_a_plain_wrong_address_is_not_told_to_encode(path):
@@ -784,20 +784,20 @@ def test_a_plain_wrong_address_is_not_told_to_encode(path):
 def test_forbid_sees_the_decoded_value_that_rode_the_path_encoded():
     """An operator's forbid entry is written the way the vendor spells the value. A value the
     caller sent as `%2F` must not slip past it on spelling alone."""
-    from proximo.core import spine
+    from proximo.core.engine import spine
     assert spine.forbid_refusal("pve", "DELETE", _CIDR_ENCODED, {}, extra=("192.0.2.0/24",)) is not None
     assert spine.forbid_refusal("pve", "DELETE", _CIDR_ENCODED, {}, extra=("198.51.100.0/24",)) is None
 
 
 def test_an_encoded_separator_inside_a_value_never_reaches_forbid():
-    """The lens's bypass: `%0A` decoded into the haystack's own field separator. The spelling
+    """The review's bypass: `%0A` decoded into the haystack's own field separator. The spelling
     gate refuses it before any address is matched, so forbid never sees a split value."""
     with pytest.raises(ProximoError, match="malformed"):
         engine.resolve("pve", "DELETE", "/cluster/firewall/ipset/sentinelset/192.0.2.0%0A%2F24")
 
 
 # --- the spelling gate stands in front of EVERY verdict, not only in front of the wire ---------
-# A lens found execute() governing (forbid, consent) a path nobody had resolved, refusing it only
+# A review found execute() governing (forbid, consent) a path nobody had resolved, refusing it only
 # at its own late check before the wire, with no receipt. Both doors happened to reuse the
 # resolved path. Convention is not a gate.
 
@@ -823,7 +823,7 @@ def test_execute_receipts_a_malformed_path_and_never_dials(monkeypatch, armed, c
 
 def test_plan_refuses_a_malformed_read_path_before_any_verdict(cfg):
     """A READ used to get `Verdict(True, "read")` before the path was looked at: a lying preview
-    that execute would then refuse at the wire (the lens's gap)."""
+    that execute would then refuse at the wire (the review's gap)."""
     row = engine.resolve("pve", "GET", "/nodes/pve1/status")
     with pytest.raises(ProximoError, match="malformed"):
         engine.plan(row, {}, "/nodes/pve1%0A/status", cfg=None, ledger_cfg=cfg)
@@ -854,7 +854,7 @@ def test_the_family_line_does_not_stamp_the_opt_in_gated_agent_subtree():
 
 
 def test_the_argument_rule_never_carries_the_answers_bearer():
-    """Lens 3 F7 (mutant E5): a token mint's line labels its ANSWER the credential; its arguments
+    """A token mint's line labels its ANSWER the credential; its arguments
     are receipted by name like any other. No test held the argument rule's bearer slot to None."""
     row = engine.table()[("pbs", "POST", "/access/users/{userid}/token/{token-name}")]
     assert isinstance(row.secret[4], str)

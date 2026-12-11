@@ -1,10 +1,10 @@
-"""Lens 2 against 0db204e: attacks on the rollback safety net, each finding fixed and pinned.
+"""Attacks on the rollback safety net, each finding fixed and pinned.
 
 The findings: the net was dropped by volumes PVE never checks for a rollback (F1), `zfs` was
 unsettled (F2), the datacenter manager can never show the chain flag (F3), a plan promised a net
 it had not looked for (F4), the net's own reads and the taint wall disagreed by storage (F5), a
 grant did not hold what the plan said about the net (F6), and four smaller readings. The plain
-tests pin behaviour the lens checked and found holding.
+tests pin behaviour the review checked and found holding.
 """
 # ruff: noqa: F811, I001  (the `plane` fixture is imported from the net tests, then used as an argument)
 from __future__ import annotations
@@ -14,8 +14,8 @@ import os
 import pytest
 from test_core_pdm_rollback_net import GUESTS, Api, _paths, _plan, _posts, _rollback, _rows, _wire, plane  # noqa: F401
 
-from proximo.core import engine, spine, undo
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, spine, undo
+from proximo.core.engine.errors import ProximoError
 
 PVE_QEMU = GUESTS[0][4]
 PVE_LXC = GUESTS[1][4]
@@ -241,12 +241,12 @@ def test_the_restore_of_a_container_command_says_it_takes_a_further_net(plane, m
 # --- risk.py: readings of "read" that are not -------------------------------------------------
 
 def test_a_schema_qualified_function_is_not_the_allowlisted_one():
-    from proximo.core import risk
+    from proximo.core.engine import risk
     assert risk.classify_sql("SELECT myschema.lower(x) FROM t")[0] != "read"
 
 
 def test_pg_catalog_is_the_one_schema_that_keeps_the_builtins_trust():
-    from proximo.core import risk
+    from proximo.core.engine import risk
     assert risk.classify_sql("SELECT pg_catalog.lower(x) FROM t")[0] == "read"
     assert risk.classify_sql('SELECT "pg_catalog".lower(x) FROM t')[0] == "read"
     for sql in ("SELECT public.lower(x) FROM t", "SELECT a.b.lower(x) FROM t", 'SELECT "myschema".lower(x) FROM t'):
@@ -254,13 +254,13 @@ def test_pg_catalog_is_the_one_schema_that_keeps_the_builtins_trust():
 
 
 def test_a_backslash_quote_does_not_hide_a_drop():
-    from proximo.core import risk
+    from proximo.core.engine import risk
     assert risk.classify_sql("SELECT 'a\\'' ; DROP TABLE t; --'")[0] != "read"
 
 
 def test_attribute_notation_calls_a_function_and_reads_as_read():
     """Reported, inherent: `t.fn` is `fn(t)` in PostgreSQL; no parenthesis, no call seen."""
-    from proximo.core import risk
+    from proximo.core.engine import risk
     assert risk.classify_sql("SELECT t.fn FROM t")[0] == "read"
 
 

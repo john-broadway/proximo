@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
 from build_proximo_json import family  # noqa: E402
 
-from proximo.core import engine  # noqa: E402
+from proximo.core.engine import engine  # noqa: E402
 
 
 def main() -> int:

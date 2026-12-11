@@ -24,8 +24,9 @@ from pathlib import Path
 
 import pytest
 
-from proximo.core import engine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import build_proximo_json as bj  # noqa: E402
@@ -261,7 +262,7 @@ def test_an_unreadable_pbs_map_does_not_vouch_for_the_empty_list(pbs_plane, monk
         run()
 
 
-# --- the lens: what a value, a prefix or a shape could slip past --------------------------------
+# --- the review: what a value, a prefix or a shape could slip past --------------------------------
 
 @pytest.mark.parametrize("content", [["backup"], ("backup",), ["backup", "iso"], 7, True, {"x": 1}])
 def test_a_content_value_that_is_not_a_listed_string_is_still_asked(armed_plane, monkeypatch, content):
@@ -327,8 +328,8 @@ def test_a_huge_namespace_is_never_echoed_whole(pbs_plane, monkeypatch):
     _, run = _pbs(monkeypatch, pbs_plane, "groups", [], {"/datastore/ds": {"Datastore.Backup": True}}, args={"ns": ns})
     with pytest.raises(ProximoError) as e:
         run()
-    assert len(str(e.value)) < 800 and "..." in str(e.value)
-    assert len(json.dumps(_receipt("core.refuse"))) < 1500
+    assert "a" * 129 not in str(e.value) and " chars sha256:" in str(e.value)     # length, fingerprint
+    assert "a" * 129 not in json.dumps(_receipt("core.refuse"))
 
 
 def test_an_oversize_permission_map_is_unknown_not_judged(armed_plane, monkeypatch):

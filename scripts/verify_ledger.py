@@ -13,7 +13,7 @@ body), or plain SHA-256 of the same bytes for an unkeyed log; with a key, EVERY 
 
 What it does not: a cut tail, a forged append or a replaced file are invisible to a forward walk;
 pass --expected-head, the head pinned off-box, to catch them. A sealed archive that mixes keyed
-and unkeyed rows needs `proximo.core.ledger.verify_chain`.
+and unkeyed rows needs `proximo.core.engine.ledger.verify_chain`.
 
 Exit 0: ok, prints `ok <rows> <head>`. Exit 1: broken, prints the first break. Exit 2: the check
 could not run (usage, unreadable file, bad key, or no rows: an empty log proves nothing).
@@ -31,7 +31,8 @@ GENESIS = "0" * 64
 KEYED = "hmac-sha256"
 CHAIN_FIELDS = ("prev_hash", "entry_hash", "alg")
 HEAD = re.compile(r"[0-9a-f]{64}")
-UNENCODABLE = "row holds characters the writer cannot produce (not UTF-8, or a lone surrogate)"
+UNENCODABLE = "row holds bytes that are not UTF-8"
+SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 class Refused(Exception):
@@ -39,7 +40,10 @@ class Refused(Exception):
 
 
 def _canonical(body: dict) -> bytes:
-    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    # a lone surrogate in a value (a vendor may send one) is written as its escape, the one character UTF-8
+    # cannot hold; everything else is exactly what json.dumps writes
+    text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return SURROGATE.sub(lambda m: f"\\u{ord(m[0]):04x}", text).encode("utf-8")
 
 
 def _hash(body: dict, prev: str, key: bytes | None) -> str:
@@ -77,10 +81,9 @@ def verify(lines: list[str], key: bytes | None,
         found = entry.get("entry_hash")
         if not isinstance(found, str):
             return False, count, lineno, "entry_hash missing or not a string", prev
-        try:
-            expected = _hash(body, prev, key)
-        except UnicodeEncodeError:
+        if SURROGATE.search(raw):                # read from the file, a surrogate is a byte that is not UTF-8
             return False, count, lineno, UNENCODABLE, prev
+        expected = _hash(body, prev, key)
         if not hmac.compare_digest(expected, found):
             return False, count, lineno, "entry_hash mismatch (entry altered)", prev
         prev = found
@@ -114,7 +117,7 @@ def _load_lines(path: str) -> list[str]:
     except OSError as e:
         raise Refused(f"cannot read the log: {e.strerror}") from None
     # A byte that is not UTF-8 is a broken ROW at its line (tamper or damage), never "could not
-    # run": surrogateescape carries it to the hash step, which names it.
+    # run": surrogateescape carries it to the hash step, which names it (the writer never writes a surrogate).
     text = raw.decode("utf-8", errors="surrogateescape")
     lines = text.split("\n")        # "\n" ONLY: U+2028 or a lone "\r" is not a row break
     if not any(x.strip() for x in lines):

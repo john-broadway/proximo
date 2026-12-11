@@ -20,8 +20,8 @@ import os
 
 import pytest
 
-from proximo.core import engine, spine
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, spine, unwritable
+from proximo.core.engine.errors import ProximoError
 
 NODE, VM = "pve1", "101"
 EXEC = f"/nodes/{NODE}/qemu/{VM}/agent/exec"
@@ -176,7 +176,7 @@ def test_the_poll_taints_before_it_reads_and_a_failed_mark_refuses(box, monkeypa
     a = _wire(monkeypatch, [DONE])
     with pytest.raises(ProximoError, match="taint marker"):
         _exec(box)
-    # the lens (2026-11-22): this refused AFTER the POST, so the command had run and its pid was
+    # this refused AFTER the POST, so the command had run and its pid was
     # lost. The status read is marked with the exec now: the refusal comes before anything is sent.
     assert a.calls == []
 
@@ -220,8 +220,7 @@ def test_a_later_check_reads_exec_status_for_the_pid_and_runs_nothing(box, monke
     assert out["data"]["exitcode"] == 0 and out["untrusted"] is True
 
 
-
-# --- the lens on the #98 port (2026-11-22) ---------------------------------------------------------
+# --- ---------------------------------------------------------
 
 @pytest.mark.parametrize("status", [{"exited": False, "exitcode": 0}, {"exited": 0, "exitcode": 3, "signal": 9},
                                     {"exitcode": 0}, {"exited": "true", "exitcode": 0}])
@@ -274,29 +273,14 @@ def test_a_receipt_that_could_not_be_written_says_so(box, monkeypatch):
     real = engine._record
     monkeypatch.setattr(engine, "_record", lambda cfg, action, *a, **k:
                         None if action == "core.exec" else real(cfg, action, *a, **k))
-    ex = _exec(box)["exec"]
+    out = _exec(box)
+    ex = out["exec"]
     assert ex["exited"] is True and "not recorded" in ex["receipt"]
+    assert unwritable.shape(out)["recorded"] is False   # the engine's own answer: not every outcome row is kept
+    assert ex["receipt"] in (unwritable.ran(out) or ""), unwritable.ran(out)
 
 
-def test_the_door_over_cap_answer_keeps_the_exec_verdict_and_its_sentence():
-    from proximo.core import rawdoor
-    why = ("exit not confirmed: the wait ran out after 6s. The process was not stopped and will not be "
-           "run again; ask the agent with GET /nodes/pve1/qemu/101/agent/exec-status pid=4242")
-    answer = {"address": "POST /nodes/{node}/qemu/{vmid}/agent/exec", "plane": "pve", "data": {"pid": 4242},
-              "exec": {"pid": 4242, "exited": False, "timed_out": True, "polls": 4, "seconds": 6, "why": why,
-                       "output": {"data": {"out-data": "x" * 5000}}}}
-    out = rawdoor.over_cap("proximo_call", answer, 6000, 2048)
-    assert out["exec"]["pid"] == 4242 and out["exec"]["timed_out"] is True and out["exec"]["why"] == why
-    assert "output" not in out["exec"] and "exec" not in out.get("counts", {})
-    done = {**answer, "exec": {"pid": 7, "exited": True, "timed_out": False, "exitcode": 3, "signal": 9,
-                               "truncated": ["out-data"], "output": {"data": {"out-data": "y" * 5000}}}}
-    kept = rawdoor.over_cap("proximo_call", done, 6000, 2048)["exec"]
-    assert kept == {"pid": 7, "exited": True, "timed_out": False, "exitcode": 3, "signal": 9,
-                    "truncated": ["out-data"]}
-
-
-
-# --- the lens on the fold (2026-11-22) -------------------------------------------------------------
+# --- -------------------------------------------------------------
 
 def test_wait_zero_marks_nothing_and_a_wait_marks_the_status_read_first(box, monkeypatch):
     monkeypatch.setenv("PROXIMO_TAINT_TRACK", "1")
@@ -325,14 +309,3 @@ def test_a_wait_whose_conversion_raises_anything_keeps_the_pid(box, monkeypatch)
     _wire(monkeypatch, [DONE])
     ex = _exec(box, wait=Odd())["exec"]
     assert ex["pid"] == 4242 and "not confirmed" in ex["why"]
-
-
-def test_the_over_cap_exec_block_keeps_only_integers_and_caps_its_sentences():
-    from proximo.core import rawdoor
-    answer = {"address": "POST /nodes/{node}/qemu/{vmid}/agent/exec", "plane": "pve",
-              "exec": {"pid": 9, "exited": True, "timed_out": False, "exitcode": "0", "signal": 1.5,
-                       "why": "w" * 900, "receipt": "r" * 900}}
-    kept = rawdoor.over_cap("proximo_call", answer, 6000, 2048)["exec"]
-    assert "exitcode" not in kept and "signal" not in kept
-    assert len(kept["why"]) < 320 and "900 chars" in kept["why"]           # cut, and says so
-    assert len(kept["receipt"]) < 180 and "900 chars" in kept["receipt"]

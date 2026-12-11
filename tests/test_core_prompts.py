@@ -21,8 +21,9 @@ import pytest
 
 pytest.importorskip("mcp", reason="the SDK is not installed")
 
-from proximo.core import engine, ledger, mcpcompat, prompts  # noqa: E402
 from proximo.core.doors import mcp as door  # noqa: E402
+from proximo.core.doors import mcpcompat  # noqa: E402
+from proximo.core.engine import engine, ledger, prompts  # noqa: E402
 
 EXPECTED = {"safe_migration", "diagnose_cluster", "provision_container", "safe_backup", "review_receipts"}
 MUTATING = ["safe_migration", "provision_container", "safe_backup"]
@@ -193,11 +194,9 @@ def test_a_call_without_confirm_is_said_to_return_the_plan(server, name):
 
 @pytest.mark.parametrize("name", MUTATING)
 def test_a_runbook_that_reads_numbers_asks_for_them(server, name):
-    """A lean read keeps strings, bools and ids and drops every number, so "its memory and disk"
-    and "size and timestamp" are unreadable unless the step asks for fields="all"."""
+    """A step that reads "its memory and disk" or "size and timestamp" asks for fields="all"."""
     text = _text(server, name)
     assert 'fields="all"' in text
-    assert "lean read drops" in text
 
 
 @pytest.mark.parametrize("name", MUTATING)

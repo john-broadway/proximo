@@ -20,9 +20,9 @@ import tracemalloc
 
 import pytest
 
-from proximo.core import anchor, doctor
 from proximo.core.doors import mcp as door
-from proximo.core.ledger import LedgerConfig, open_ledger
+from proximo.core.engine import anchor, doctor
+from proximo.core.engine.ledger import LedgerConfig, open_ledger
 
 MARK = "zq9x-anchor-marker"          # rides in every path and secret an answer must never print
 

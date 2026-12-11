@@ -1,4 +1,4 @@
-"""The Dockerfile's two stages pin ONE base digest (lens B, 2026-09-03).
+"""The Dockerfile's two stages pin ONE base digest.
 
 A base-image bump moves both FROM lines; a partial bump (one stage moved, one left) builds and
 scans fine and ships a runtime on a different base than the one that built the wheel. No test
@@ -43,7 +43,7 @@ _EPOCH = "APT_SECURITY_EPOCH"
 
 
 def _workflow_paths() -> list[Path]:
-    # *.y*ml, not *.yml: GitHub Actions accepts .yaml equally, and a lens defeated the first
+    # *.y*ml, not *.yml: GitHub Actions accepts .yaml equally, and a review defeated the first
     # draft of this guard with a `nightly-image.yaml` carrying no build-arg.
     root = Path(__file__).resolve().parent.parent
     return sorted(
@@ -60,7 +60,7 @@ def _build_steps(text: str) -> list[str]:
     Plain-text, not yaml: PyYAML is importable here but is not a declared dependency, and a guard
     that can vanish with its import is not a guard.
     """
-    # Comments are stripped first: a lens defeated the first draft by satisfying the guard with
+    # Comments are stripped first: a review defeated the first draft by satisfying the guard with
     # `# APT_SECURITY_EPOCH=...` in a comment inside an otherwise-broken step.
     lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
     starts = [i for i, ln in enumerate(lines) if re.match(r"^\s*-\s", ln)]
@@ -69,7 +69,7 @@ def _build_steps(text: str) -> list[str]:
         end = starts[n + 1] if n + 1 < len(starts) else len(lines)
         block = "\n".join(lines[i:end])
         # A raw `docker build`/`buildx build` in a `run:` is an image build too; the first draft
-        # keyed on the action alone and a lens walked past it with a shell build.
+        # keyed on the action alone and a review walked past it with a shell build.
         if _BPA in block or re.search(r"docker\s+(buildx\s+)?build\b", block):
             steps.append(block)
     return steps
@@ -93,7 +93,7 @@ def test_the_runtime_stage_declares_and_uses_the_cache_busting_arg():
     assert upgrade, "expected an `apt-get upgrade` instruction in the runtime stage"
     # ARG scope is PER STAGE. An ARG declared in the build stage, or hoisted above the first
     # FROM as a global, expands to EMPTY in the runtime stage: the layer then caches forever
-    # while every other assertion here still passes. A lens defeated the first draft both ways,
+    # while every other assertion here still passes. A review defeated the first draft both ways,
     # because it compared flat line indices and never located a stage boundary.
     froms = [i for i, ln in code if ln.startswith("FROM ")]
     stage_start = max((i for i in froms if i < upgrade[0]), default=-1)
@@ -133,7 +133,7 @@ def test_every_image_build_passes_the_cache_busting_arg():
     )
 
 
-# --- the release gate tests the Python the image ships (lens on b53d171, 2026-11-16) ----------
+# --- the release gate tests the Python the image ships ----------
 # release.yml's test job is what the publish `needs:`; it said 3.13 while the image moved to 3.14,
 # so the last gate before a release ran a different interpreter from the one that shipped.
 

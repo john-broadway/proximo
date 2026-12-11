@@ -20,10 +20,11 @@ import sys
 
 import pytest
 
-from proximo.core import arm, engine, shell, wire
 from proximo.core.doors import cli
 from proximo.core.doors import mcp as door
-from proximo.core.ledger import LedgerConfig, open_ledger
+from proximo.core.engine import engine
+from proximo.core.engine.ledger import LedgerConfig, open_ledger
+from proximo.core.vendor import arm, shell, wire
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -144,7 +145,7 @@ SENTENCES = {
 @pytest.mark.parametrize("name", sorted(SENTENCES))
 def test_the_sentence_is_the_one_he_ruled(name):
     """Both halves: the old phrase gone AND his replacement there, word for word. Absence alone
-    passed on a one-character edit that left the claim standing (the lens on this file)."""
+    passed on a one-character edit that left the claim standing."""
     file, old, new = SENTENCES[name]
     text = _text(file)
     assert " ".join(new.split()) in text, f"{file} does not carry the ruled sentence"
@@ -193,7 +194,7 @@ def test_fact_c5_a_read_on_the_shell_door_needs_no_flag(wired, capsys):
 
 
 def test_c5_plan_wins_over_confirm(wired, monkeypatch, capsys):
-    """The lens ran `undo <id> --plan --confirm` and the restore RAN: a line that asks for the plan
+    """The review ran `undo <id> --plan --confirm` and the restore RAN: a line that asks for the plan
     mutates nothing, whatever else it says."""
     _, rec = wired
     assert cli.main(["pve", "POST", "/pools", "poolid=claims-probe", "--plan", "--confirm"]) == cli.EXIT_OK
@@ -217,7 +218,7 @@ def test_c5_a_refused_bare_mutation_is_the_spines_no_not_the_callers_mistake(una
 
 def test_c5_a_plan_greets_nobody_and_a_run_does(wired, monkeypatch, capsys):
     """A bare mutation is a plan now: it must not write the grant row a run writes first."""
-    from proximo.core import reach
+    from proximo.core.engine import reach
     greeted = []
     monkeypatch.setattr(reach, "greet", lambda prog, face: greeted.append(face) or True)
     cli.main(["pve", "POST", "/pools", "poolid=claims-probe"])
@@ -306,7 +307,7 @@ def test_c6_the_shell_door_verifies_the_chain_and_catches_an_edit(tmp_path, monk
 
 
 def test_c6_a_ledger_that_cannot_be_read_does_not_verify(tmp_path, monkeypatch, capsys):
-    """The lens appended one byte that is not text and got a traceback and exit 1: a script
+    """The review appended one byte that is not text and got a traceback and exit 1: a script
     branching on 2 read a tampered ledger as a crash, not as a chain that does not hold."""
     log = _two_rows(tmp_path)
     monkeypatch.setenv("PROXIMO_AUDIT_LOG", str(log))
@@ -427,7 +428,7 @@ def test_c1_an_arm_source_others_can_read_does_not_arm(tmp_path, mode):
 # --- S6: which lane has an allowlist ---------------------------------------------------------------
 
 def test_fact_s6_the_guest_lanes_have_an_allowlist_and_the_other_two_do_not():
-    from proximo.core import spine
+    from proximo.core.engine import spine
     listed = {lane: entry[1] is not None for lane, entry in spine._LANES.items()}
     assert listed == {"shell": True, "agent": True, "node": False, "download": False}, listed
 
@@ -435,7 +436,7 @@ def test_fact_s6_the_guest_lanes_have_an_allowlist_and_the_other_two_do_not():
 # --- C1.1: the same-user boundary, said by the doctor ----------------------------------------------
 
 def test_c1_the_doctor_says_what_its_own_user_can_write_and_names_no_path(tmp_path, monkeypatch):
-    from proximo.core import doctor, sameuser
+    from proximo.core.engine import doctor, sameuser
     log = _two_rows(tmp_path)                         # makes the ledger key beside it, owned by this user
     for var in ("PROXIMO_ARM_SOURCE", "PROXIMO_INSTRUCTIONS", "PROXIMO_RUNBOOKS_DIR"):
         monkeypatch.delenv(var, raising=False)
@@ -449,12 +450,12 @@ def test_c1_the_doctor_says_what_its_own_user_can_write_and_names_no_path(tmp_pa
                                                              doctor.words.held())
     assert flags[0].startswith(sameuser.ADVISORY[0]) and str(tmp_path) not in flags[0]
     assert flags[0].startswith(doctor._ADVISORY), "the flag must sort as advice, never as a fault"
-    from proximo.core import receipt
+    from proximo.core.engine import receipt
     assert receipt.flag_code(flags[0]) == "same-user-can-write"
 
 
 def test_c1_a_door_that_holds_none_of_them_is_told_nothing(tmp_path, monkeypatch):
-    from proximo.core import sameuser
+    from proximo.core.engine import sameuser
     for var in ("PROXIMO_ARM_SOURCE", "PROXIMO_INSTRUCTIONS", "PROXIMO_RUNBOOKS_DIR"):
         monkeypatch.delenv(var, raising=False)
     flags: list[str] = []
@@ -474,13 +475,13 @@ def no_ledger(monkeypatch, tmp_path):
 
 
 def test_c2_an_emptied_ledger_is_not_called_ok_either(tmp_path, monkeypatch):
-    """Truncating the file to nothing passed where deleting it did not (the lens)."""
+    """Truncating the file to nothing passed where deleting it did not."""
     log = tmp_path / "emptied.log"
     monkeypatch.setenv("PROXIMO_AUDIT_LOG", str(log))
     for var in ("PROXIMO_AUDIT_EXPECTED_HEAD", "PROXIMO_AUDIT_ANCHOR_SINK"):
         monkeypatch.delenv(var, raising=False)
-    from proximo.core import doctor, receipt
-    for emptied in ("", "\n", "  \n\n \n", "\r\n"):       # one newline beat a size check (the second lens)
+    from proximo.core.engine import doctor, receipt
+    for emptied in ("", "\n", "  \n\n \n", "\r\n"):       # one newline beat a size check
         log.write_text(emptied)
         assert door.audit_verify()["ok"] is None, repr(emptied)
         section, _ = doctor._ledger(LedgerConfig(audit_log_path=str(log)), [])
@@ -499,13 +500,8 @@ def test_c2_an_archive_with_no_rows_is_not_called_ok(tmp_path, monkeypatch):
     assert out["ok"] is None and out["entries"] == 0
 
 
-def test_c3_no_cap_trims_the_line_that_says_the_outcome_was_lost():
-    from proximo.core import rawdoor
-    assert "receipt" in rawdoor.PROTECTED and "receipt" in rawdoor._KEEP
-
-
 def test_c2_the_doctor_does_not_call_a_fresh_box_ok(tmp_path):
-    from proximo.core import doctor
+    from proximo.core.engine import doctor
     section, chain_ok = doctor._ledger(LedgerConfig(audit_log_path=str(tmp_path / "none.log")), [])
     assert section["chain"] == "no rows" and chain_ok is True
 

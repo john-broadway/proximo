@@ -1,4 +1,4 @@
-"""Every door refuses a retired switch at start; the shell door too (lens of 2026-10-18: the stdio
+"""Every door refuses a retired switch at start; the shell door too (the stdio
 and network doors refused at start and the engine refused mutations, so a shell READ on a box with
 `PROXIMO_AUDIT_KEYED=off` and an unkeyed log quietly sealed it). Told at the door, before anything."""
 from __future__ import annotations

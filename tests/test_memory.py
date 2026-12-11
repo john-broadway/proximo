@@ -1,4 +1,4 @@
-"""The estate memory (core/memory.py): one SQLite file beside the ledger, fed by reads that already
+"""The estate memory (core/engine/memory.py): one SQLite file beside the ledger, fed by reads that already
 happened, answering where / uses / changed with no model and no network, and `learn`, the one
 deliberate pass. The design: "What the cut took" (2026-10-25), piece 3 and the terminal verbs of
 piece 4. Ported in intent from 0.44's test_memory.py (the estate map, first and last seen, the
@@ -16,9 +16,10 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import consult, doctor, engine, estate, memory, receipt, spine, wire
 from proximo.core.doors import cli
-from proximo.core.errors import ProximoError
+from proximo.core.engine import consult, doctor, engine, memory, receipt, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import estate, wire
 
 BOX = "https://unreachable.invalid:8006/api2/json"
 OTHER_BOX = "https://elsewhere.invalid:8006/api2/json"
@@ -119,7 +120,7 @@ def _where(cfg, words, **kw):
 
 def _plain(p):
     """The file a `sqlite3.connect` argument names: memory opens by URI (`file:<path>?mode=rw&nofollow=1`),
-    so a hook matching the bare path would never fire (the lens's porting trap)."""
+    so a hook matching the bare path would never fire (the review's porting trap)."""
     from urllib.parse import unquote
     name = str(p)
     return unquote(name[5:].split("?")[0]) if name.startswith("file:") else name
@@ -344,11 +345,8 @@ def test_answers_stay_bounded_on_a_big_estate(cfg, monkeypatch):
                     [{"key": "rootfs", "value": f"local:{1000 + i}/vm-{1000 + i}-disk-0.raw"}],
                     source="pve:GET /nodes/{node}/lxc/{vmid}/pending", untrusted=True)
     out = memory.uses(cfg.audit_log_path, "pve", BOX, "local")
-    assert out["total"] == 300 and 0 < len(out["guests"]) <= memory.SHOWN
-    assert out["guests_shown"] == len(out["guests"])            # a cut list says how much it shows
-    assert all(len(g["name"]) <= memory.TEXT for g in out["guests"])
-    assert len(json.dumps(out)) <= memory.ANSWER_BYTES
-    assert len(json.dumps(_where(cfg, "guest"))) <= memory.ANSWER_BYTES
+    assert out["total"] == 300 and len(out["guests"]) == 300 and "guests_shown" not in out   # every guest
+    assert all(len(g["name"]) <= memory.TEXT for g in out["guests"])   # what memory keeps of a name: its bound
 
 
 # --- changed: added, gone, changed, honestly ------------------------------------------------------
@@ -536,7 +534,7 @@ def test_a_read_over_the_row_cap_is_not_kept(cfg, monkeypatch):
 
 
 def test_two_boxes_behind_one_ledger_never_mix(cfg, vendor):
-    """Both boxes FED, then each asked for the other's guest (the lens: with the second box never fed,
+    """Both boxes FED, then each asked for the other's guest (with the second box never fed,
     `where` answered empty before any entity query ran, and a dropped box filter stayed green)."""
     _read(cfg, "/cluster/resources")
     memory.feed(cfg.audit_log_path, "pve", OTHER_BOX, "/cluster/resources", {}, {},
@@ -549,7 +547,7 @@ def test_two_boxes_behind_one_ledger_never_mix(cfg, vendor):
 def test_deleting_the_file_loses_convenience_never_proof(cfg, vendor):
     _feed_all(cfg)
     os.unlink(_db(cfg))
-    from proximo.core.ledger import open_ledger
+    from proximo.core.engine.ledger import open_ledger
     assert open_ledger(cfg).verify().ok
     assert _where(cfg, "105")["found"] is False
     _read(cfg, "/cluster/resources")
@@ -605,7 +603,7 @@ def test_learn_reads_every_source_through_execute_and_says_complete(cfg, vendor,
                          "/access/acl", "/nodes/pve1/network", "/nodes/pve1/lxc/105/pending",
                          "/nodes/pve1/qemu/100/pending"}
     assert out["reads"] == len(seen) == len(vendor.calls)          # every vendor call was a governed read
-    from proximo.core.ledger import open_ledger
+    from proximo.core.engine.ledger import open_ledger
     rows = [json.loads(line) for line in open(cfg.audit_log_path, encoding="utf-8") if line.strip()]
     assert sum(1 for r in rows if r.get("action") == "core.execute") >= len(seen)   # receipted
     assert open_ledger(cfg).verify().ok
@@ -736,8 +734,7 @@ def test_each_verb_answers_a_hundred_guest_file_fast(cfg):
     assert all(t < 0.005 for t in timings.values()), timings
 
 
-
-# ======================== round 2 (lens 1 folded) ==================================================
+# ======================== round 2 ==================================================
 
 def _gone(cfg, window="2h"):
     return [g["id"] for g in memory.changed(cfg.audit_log_path, "pve", BOX, window)["gone"]]
@@ -789,13 +786,12 @@ def test_the_engines_own_reads_feed_entities_but_never_retire(cfg, vendor, monke
 
 
 def test_memory_holds_the_vendors_answer_before_the_doors_cap(cfg, vendor, monkeypatch):
-    """The cap bounds what a model is handed; the hook is fed the vendor's answer before it, so a read
-    the door served as a summary is whole to memory."""
+    """The hook is fed the vendor's answer, and the read is handed whole too, a set knob or not."""
     monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
     vendor.bodies["/cluster/resources"] = [{"type": "lxc", "vmid": 1000 + i, "node": "pve1", "status": "running"}
                                            for i in range(300)]
     out = _read(cfg, "/cluster/resources")
-    assert "data" not in out                                   # the model got a summary
+    assert out["data"] == vendor.bodies["/cluster/resources"]  # the caller got the rows, whole
     assert _where(cfg, "1299")["found"] is True
 
 
@@ -826,7 +822,7 @@ def test_uses_is_incomplete_after_learn_saw_part(cfg, vendor):
 
 
 def test_a_learn_that_dies_midway_leaves_partial_sight_never_a_stale_whole(cfg, vendor, monkeypatch):
-    from proximo.core import memory_pve
+    from proximo.core.vendor.pve import memory as memory_pve
     memory.learn("pve", cfg=cfg, ledger_cfg=cfg)                 # a whole learn: the sight reads whole
     assert memory.uses(cfg.audit_log_path, "pve", BOX, "nas")["complete"] is True
     whole = memory_pve._Pve.learn
@@ -866,25 +862,9 @@ def test_a_gone_guest_is_not_a_user(cfg, vendor, monkeypatch):
 
 # --- 3: bounded, measured on the final bytes --------------------------------------------------------
 
-def test_every_answer_fits_after_its_paths_and_its_fence(cfg, monkeypatch):
-    rows = [{"type": "storage", "storage": f"zstore{i}", "node": "n" * 58 + f"{k:02d}", "status": "available"}
-            for i in range(5) for k in range(3)]
-    _feed(cfg, "/cluster/resources", rows)
-    assert len(json.dumps(_where(cfg, "zstore"))) <= memory.ANSWER_BYTES
-    rows = [{"type": "lxc", "vmid": 800 + i, "node": "pve1", "name": '"' * 119, "status": "running", "tags": "fence"}
-            for i in range(30)]
-    _feed(cfg, "/cluster/resources", rows, untrusted=True)
-    for i in range(30):
-        _feed(cfg, "/nodes/{node}/lxc/{vmid}/pending", [{"key": "rootfs", "value": "local:1/x.raw"}],
-              bound={"node": "pve1", "vmid": str(800 + i)}, untrusted=True)
-    monkeypatch.setenv("PROXIMO_TAINT_FENCE", "1")
-    for out in (_where(cfg, "fence"), memory.uses(cfg.audit_log_path, "pve", BOX, "local"),
-                memory.changed(cfg.audit_log_path, "pve", BOX, "24h")):
-        assert len(json.dumps(out)) <= memory.ANSWER_BYTES, len(json.dumps(out))
-
 
 def test_one_row_bigger_than_the_answer_is_cut_not_dropped(cfg, monkeypatch):
-    """At the default cap a bounded row never exceeds the answer (the lens's plant: `_shrink` as the
+    """At the default cap a bounded row never exceeds the answer (the review's plant: `_shrink` as the
     identity stayed green), so the cap is lowered until the lone row must be cut, and the cut row is
     still there with its paths whole."""
     rows = [{"type": "storage", "storage": "wide", "node": f"n{k:03d}", "status": "available" if k else "unknown"}
@@ -895,25 +875,20 @@ def test_one_row_bigger_than_the_answer_is_cut_not_dropped(cfg, monkeypatch):
     assert st <= memory.TEXT and node <= memory.TEXT
     out = _where(cfg, "wide")
     assert out["found"] is True and len(out["matches"]) == 1 and out["paths"]
-    assert len(json.dumps(out)) <= memory.ANSWER_BYTES
     _feed(cfg, "/cluster/resources", [{"type": "lxc", "vmid": 909, "node": "pve1", "name": "x" * 119,
                                       "status": "running", "tags": "y" * 119}])
     out = _where(cfg, "909")
-    whole = len(json.dumps(out))
-    monkeypatch.setattr(memory, "ANSWER_BYTES", whole - 1)
-    cut = _where(cfg, "909")
-    assert cut["found"] is True and len(cut["matches"]) == 1 and cut["paths"] == out["paths"]
-    assert len(cut["matches"][0]["name"]) < 119 and len(json.dumps(cut)) < whole
+    assert out["found"] is True and len(out["matches"]) == 1 and out["matches"][0]["name"] == "x" * 119
 
 
 def test_the_answer_never_grows_with_the_callers_words(cfg, vendor):
     _read(cfg, "/cluster/resources")
     small, big = _where(cfg, "nope"), _where(cfg, "nope" * 2000)
     assert len(json.dumps(big)) == len(json.dumps(small))
-    with pytest.raises(ProximoError, match="at most 3650d") as no:   # a 40-digit window is no window (lens 8)
+    with pytest.raises(ProximoError, match="at most 3650d") as no:   # a 40-digit window is no window
         memory.changed(cfg.audit_log_path, "pve", BOX, "9" * 40 + "d")
     assert len(str(no.value)) <= 160
-    assert len(json.dumps(memory.changed(cfg.audit_log_path, "pve", BOX, "0" * 40 + "7d"))) <= memory.ANSWER_BYTES
+    assert "0" * 40 not in json.dumps(memory.changed(cfg.audit_log_path, "pve", BOX, "0" * 40 + "7d"))
 
 
 def test_a_wildcard_is_a_letter_and_a_prefix_is_no_name(cfg, vendor):
@@ -1114,7 +1089,7 @@ def test_a_trusted_read_never_clears_the_untrusted_mark_or_its_source(cfg, vendo
 
 
 def test_uses_and_changed_mark_the_session(cfg, vendor, monkeypatch):
-    from proximo.core import spine as sp
+    from proximo.core.engine import spine as sp
     monkeypatch.setattr(memory, "_now", lambda: 1_000_000.0)
     _feed_all(cfg)
     audit_dir = os.path.dirname(cfg.audit_log_path)
@@ -1216,20 +1191,20 @@ def test_learn_with_the_permission_map_unreadable_is_incomplete(cfg, vendor):
 
 def test_learn_with_a_list_not_kept_this_pass_is_incomplete(cfg, vendor, monkeypatch):
     assert memory.learn("pve", cfg=cfg, ledger_cfg=cfg)["complete"] is True
-    monkeypatch.setattr("proximo.core.memory_pve.storage", lambda f, est: 1 / 0)
+    monkeypatch.setattr("proximo.core.vendor.pve.memory.storage", lambda f, est: 1 / 0)
     out = memory.learn("pve", cfg=cfg, ledger_cfg=cfg)
     assert out["complete"] is False and "/storage" in out["why"]
 
 
 def test_learn_with_configs_not_kept_this_pass_is_incomplete(cfg, vendor, monkeypatch):
     assert memory.learn("pve", cfg=cfg, ledger_cfg=cfg)["complete"] is True
-    monkeypatch.setattr("proximo.core.memory_pve.config", lambda f, est: 1 / 0)
+    monkeypatch.setattr("proximo.core.vendor.pve.memory.config", lambda f, est: 1 / 0)
     out = memory.learn("pve", cfg=cfg, ledger_cfg=cfg)
     assert out["complete"] is False and "qemu/100" in out["why"]
 
 
 def test_learn_with_a_network_not_kept_is_incomplete(cfg, vendor, monkeypatch):
-    monkeypatch.setattr("proximo.core.memory_pve.network", lambda f, est: 1 / 0)
+    monkeypatch.setattr("proximo.core.vendor.pve.memory.network", lambda f, est: 1 / 0)
     out = memory.learn("pve", cfg=cfg, ledger_cfg=cfg)
     assert out["complete"] is False and "network" in out["why"]
 
@@ -1330,7 +1305,7 @@ def test_memory_path_moves_the_file_under_the_same_rules(cfg, vendor, monkeypatc
 
 
 def test_a_memory_answer_is_a_receipted_recall(cfg, vendor):
-    from proximo.core.ledger import open_ledger
+    from proximo.core.engine.ledger import open_ledger
     _read(cfg, "/cluster/resources")
     _where(cfg, "105")
     memory.uses(cfg.audit_log_path, "pve", BOX, "local")
@@ -1343,12 +1318,12 @@ def test_a_memory_answer_is_a_receipted_recall(cfg, vendor):
     assert open_ledger(cfg).verify().ok
 
 
-# --- lens round 3 (2026-10-27): what the engine hands the feed, eviction, the cut, the key, the open ---
+# --- what the engine hands the feed, eviction, the cut, the key, the open ---
 
 @pytest.mark.parametrize("path,fields,key", [("/storage", "storage", "nas"),
                                              ("/cluster/resources", "type,vmid,node,status", "100")])
 def test_a_field_subset_read_through_the_engine_never_retires(cfg, vendor, monkeypatch, path, fields, key):
-    """THROUGH THE ENGINE: `fields` reaches the feed (the lens found it never did, so a
+    """THROUGH THE ENGINE: `fields` reaches the feed (the review found it never did, so a
     projected read retired). The control is the same read asked whole, which does retire."""
     monkeypatch.setattr(memory, "_now", lambda: 1_000_000.0)
     _read(cfg, path)
@@ -1370,7 +1345,7 @@ def test_a_field_subset_read_through_the_engine_never_retires(cfg, vendor, monke
 ])
 def test_a_plans_own_look_at_its_target_never_retires(cfg, vendor, monkeypatch, method, path, args, key):
     """A plan's `_live_state` read of its twin is whole and unfiltered (`fields="all"`,
-    `evaluating=True`), so only the `evaluating` flag keeps it from retiring; the lens found the flag
+    `evaluating=True`), so only the `evaluating` flag keeps it from retiring; the review found the flag
     never reached the feed, and an emptied twin list made the plan's target gone."""
     monkeypatch.setattr(memory, "_now", lambda: 1_000_000.0)
     _feed_all(cfg)
@@ -1383,7 +1358,7 @@ def test_a_plans_own_look_at_its_target_never_retires(cfg, vendor, monkeypatch, 
 
 def test_an_eviction_that_drops_an_edge_makes_uses_incomplete(cfg, monkeypatch):
     """Evicting an entity deletes its edges; `uses` must then say `edges_evicted`, never
-    `complete` with no guests (the lens: the marker was set only by the MAX_EDGES branch)."""
+    `complete` with no guests (the marker was set only by the MAX_EDGES branch)."""
     t = iter(range(1, 1000))
     monkeypatch.setattr(memory, "_now", lambda: 1_000_000.0 + next(t))
     _feed(cfg, "/cluster/resources", RESOURCES)
@@ -1441,21 +1416,18 @@ def test_a_vendor_id_longer_than_text_is_not_kept(cfg):
 
 @pytest.mark.parametrize("node", ["proxmox-east-rack01-hos", "pve-cluster-node-number-7"])
 def test_a_row_cut_to_fit_keeps_its_published_paths_to_the_same_thing(cfg, monkeypatch, node):
-    """The cut shortens names, never a path. The lens cut `/lxc/105` to `/lxc/1` at a small
+    """The cut shortens names, never a path. The review cut `/lxc/105` to `/lxc/1` at a small
     cap: a published GET to a different guest, which `_published` had never checked."""
     _feed(cfg, "/cluster/resources", [{"type": "lxc", "vmid": 105, "node": node, "name": "w" * 119,
                                       "status": "running", "tags": "t" * 119}])
-    whole = len(json.dumps(memory.resolve("105", box=BOX, ledger_path=cfg.audit_log_path)))
-    monkeypatch.setattr(memory, "ANSWER_BYTES", 600)
     out = memory.resolve("105", box=BOX, ledger_path=cfg.audit_log_path)
-    assert whole > 600 >= len(json.dumps(out))
     assert out["paths"] == [f"GET /nodes/{node}/lxc/105/status/current", f"GET /nodes/{node}/lxc/105/config"]
-    assert out["matches"][0]["paths"] == out["paths"] and len(out["matches"][0]["name"]) < 119
+    assert out["matches"][0]["paths"] == out["paths"] and out["matches"][0]["name"] == "w" * 119
 
 
 def test_a_swap_to_a_dangling_link_creates_nothing_at_its_target(cfg, vendor, monkeypatch, tmp_path):
     """The open never creates: `_guard` made the file with O_EXCL, so a connect that could create would
-    only ever create at an attacker's target (the lens: a 0644 empty file appeared there before the
+    only ever create at an attacker's target (a 0644 empty file appeared there before the
     refusal)."""
     _read(cfg, "/cluster/resources")
     _close_all()
@@ -1488,7 +1460,7 @@ def test_a_zero_byte_file_memory_did_not_make_is_refused(cfg, vendor, monkeypatc
     assert memory.status(cfg.audit_log_path)["file"] == "refused"
 
 
-# --- lens 3 on phase B (2026-11-07): the shell's where keeps what it says about a gone name ---------
+# --- the shell's where keeps what it says about a gone name ---------
 
 def _resources(monkeypatch, cfg, *readings):
     for rows in readings:
@@ -1518,7 +1490,7 @@ def test_where_by_a_gone_name_that_is_a_kind_word_says_gone(cfg, monkeypatch):
     assert out["found"] and out["matches"][0]["id"] == "105" and out["matches"][0]["status"] == "gone"
 
 
-# --- lens 5 (2026-11-07): the vendor's own identifier for each kind, never ours --------------------
+# --- the vendor's own identifier for each kind, never ours --------------------
 
 def test_an_acl_subject_never_hides_a_guest_of_that_name(cfg, monkeypatch):
     w = _Wire({**LISTS, "/access/acl": [{"path": "/", "type": "group", "ugid": "web", "roleid": "PVEAuditor",
@@ -1572,7 +1544,7 @@ def test_a_v2_files_search_index_tables_go_even_without_fts5(cfg, vendor):
     assert not any(n.startswith("words") for n in names), names
 
 
-# --- lens 6 (2026-11-07): the vendor's order, nothing hidden, no old text left ---------------------
+# --- the vendor's order, nothing hidden, no old text left ---------------------
 
 def test_a_node_ranks_before_bridges_that_share_its_name(cfg, monkeypatch):
     nodes = [f"n{i}" for i in range(7)]
@@ -1583,7 +1555,7 @@ def test_a_node_ranks_before_bridges_that_share_its_name(cfg, monkeypatch):
     for n in nodes:
         _read(cfg, f"/nodes/{n}/network")
     out = _where(cfg, "pve3", receipt=False)
-    assert out["matches"][0]["kind"] == "node" and out.get("total") == 8
+    assert out["matches"][0]["kind"] == "node" and len(out["matches"]) == 8          # every match
 
 
 def test_a_schema_rebuild_leaves_no_old_guest_text_in_the_file(cfg, vendor):
@@ -1753,13 +1725,13 @@ def test_a_pve_learn_is_incomplete_when_a_list_it_read_could_not_own(cfg, vendor
     ("/nodes/{node}/network", [{"type": "bridge"}]), ("/pools", [{"poolid": " "}]),
 ])
 def test_the_pve_shape_owns_no_list_it_cannot_key_whatever_the_frame_holds(template, rows):
-    from proximo.core import memory_pve
+    from proximo.core.vendor.pve import memory as memory_pve
     assert memory_pve._keyed(template, rows) is False
     assert memory_pve.SHAPE.owner(template, {"node": "pve1"}, {}, None, rows, BOX, False) is None
 
 
 def test_a_grant_short_of_its_key_is_never_kept(cfg, monkeypatch):
-    """Lens on a79bb9a: a grant with no type was kept under `subject/...`, a name no whole read lists
+    """A grant with no type was kept under `subject/...`, a name no whole read lists
     again, so it never left."""
     good = LISTS["/access/acl"][0]
     _feed(cfg, "/access/acl", [good, {k: v for k, v in good.items() if k != "type"},
@@ -1772,7 +1744,7 @@ def test_a_grant_short_of_its_key_is_never_kept(cfg, monkeypatch):
 
 
 def test_a_learn_whose_resources_list_could_not_own_still_reads_the_networks_and_configs(cfg, vendor):
-    """Lens on a79bb9a: the fan-out read the owner's sightings, so one row short of the vendor's made
+    """The fan-out read the owner's sightings, so one row short of the vendor's made
     learn skip every node's network and every guest's config, and say only that the list could not own."""
     vendor.bodies["/cluster/resources"] = [*RESOURCES, {"type": "storage", "node": "pve1"}]
     out = memory.learn("pve", cfg=cfg, ledger_cfg=cfg)

@@ -10,7 +10,7 @@ import pathlib
 import re
 import shutil
 
-from proximo.core import runbooks
+from proximo.core.engine import runbooks
 
 _REPO = pathlib.Path(__file__).resolve().parent.parent
 _EXAMPLES = _REPO / "packaging" / "runbooks"

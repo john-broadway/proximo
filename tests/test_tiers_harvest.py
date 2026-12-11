@@ -3,7 +3,7 @@
 `records/tiers.toml` is the hand-authored grant the engine is built from: every line opens one
 mutating address to an armed operator, with the sentence that justifies it. It was generated
 once from the thin mutation wrappers' own plan functions; those wrappers and their generator
-retired together (2026-09-23), so the file is the record now. These tests pin what three lens
+retired together (2026-09-23), so the file is the record now. These tests pin what three review
 rounds found in the generated file, against the file alone: editing it is the act of granting,
 and a grant added or withdrawn moves the exact count on purpose.
 """
@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from proximo.core import engine
+from proximo.core.engine import engine
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -30,10 +30,10 @@ HARVESTED = ROOT / "records" / "tiers.toml"
 #: want of a line, each carrying the 0.44 plan's own sentence: PBS prune and verify jobs (create,
 #: update, delete: restorable; a prune RUN destructive, a verify run restorable) and pmg regextest
 #: (read-back: a POST that reads). pbs 89 · pmg 17.
-#: 179 on 2026-10-04 (lens 1): +3 address lines sharper than their family (the subscription,
+#: 179 on 2026-10-04: +3 address lines sharper than their family (the subscription,
 #: installation-record and remote DELETEs).
 #: 191 on 2026-10-24: +11 qemu/lxc power and snapshot lines (John, "all as proposed").
-EXACT_GRANT = 191   # +1 2026-10-04 lens 2 N3: the subscription PUT
+EXACT_GRANT = 191   # +1 2026-10-04: the subscription PUT
 
 
 # --- the harvested tier file: address-level only, and honest about what it opens ---------------
@@ -42,7 +42,7 @@ EXACT_GRANT = 191   # +1 2026-10-04 lens 2 N3: the subscription PUT
 #: offered"): the 61 families the harvest never reached, 118 addresses refused as unjudged, each
 #: sentence from the vendor's own description; the 18 refused on purpose are [tier.held], pinned
 #: in tests/test_arena.py.
-EXACT_FAMILY = 147   # 2026-10-04 lens 1: the auto-install answer family's one address is held
+EXACT_FAMILY = 147   # 2026-10-04: the auto-install answer family's one address is held
 
 
 def test_the_record_carries_the_family_lines_john_ruled():
@@ -68,14 +68,14 @@ def test_the_record_names_only_addresses_the_table_holds_and_is_exact():
     live = {f"{r.product}:{r.method} {r.path}" for r in engine.table().values()}
     assert not (set(parsed) - live), sorted(set(parsed) - live)[:5]
     assert all(v["tier"] in engine.TIERS for v in parsed.values())
-    # 251 -> 169 -> 150 while a generator wrote this: each drop was a lens finding a grant
+    # 251 -> 169 -> 150 while a generator wrote this: each drop was a review finding a grant
     # justified by a dry-run branch, by a sentence about another product, by a fragment, or by
     # nothing. With the file hand-authored, the count is EXACT: a line added or withdrawn is a
     # decision, and this pin is where it is made on purpose.
     assert len(parsed) == EXACT_GRANT, f"the record holds {len(parsed)} grants, the pin says {EXACT_GRANT}"
 
 
-# --- the third lens round, pinned -------------------------------------------------------------
+# --- the third review round, pinned -----------------------------------------------------------
 
 def _harvested() -> list[tuple[str, str, str]]:
     """(key, tier, justification) for every line in the shipped file, read the way the engine
@@ -124,7 +124,7 @@ def test_an_address_whose_plan_branches_on_risk_is_not_granted(address):
     assert address not in {k for k, _t, _s in _harvested()}
 
 
-# --- lens round 2 (2026-09-22), restated against the file --------------------------------------
+# --- review round 2 (2026-09-22), restated against the file --------------------------------------
 # The generator read text with a regex and shipped fragments; a plan that branched carried the
 # refusal's sentence for the deletion. Its planted controls retired with it. What survives is
 # the shape they protected: every why is a whole sentence, and the two branch-refused addresses
@@ -136,10 +136,10 @@ def test_every_why_is_a_sentence_not_a_fragment():
 
 
 def test_a_record_that_does_not_parse_refuses_every_mutation_by_name(records):
-    """Lens 5: `tomllib` raises on a duplicate key, and the loader's narrow except let that
+    """`tomllib` raises on a duplicate key, and the loader's narrow except let that
     traceback out of `govern` instead of a refusal that names the file. A record that cannot be
     read grants nothing, and says so."""
-    from proximo.core.errors import ProximoError
+    from proximo.core.engine.errors import ProximoError
 
     line = '"pbs:DELETE /x" = { tier = "destructive", why = "%s" }\n'
     with pytest.raises(ProximoError, match="tiers.toml is not a readable TOML table"):

@@ -57,7 +57,7 @@ def test_the_door_adds_nothing_to_what_httpx_alone_loads():
     # is what keeps it there. A module-level `import mcp` in doors/mcp.py goes red here.
     door = _third_party_after("import proximo.core.doors.cli, proximo.core.doors.mcp, "
                               "proximo.core.doors.mcphttp, proximo.core.doors.http, "
-                              "proximo.core.doors.a2a, proximo.core.wire")
+                              "proximo.core.doors.a2a.door, proximo.core.vendor.wire")
     assert "httpx" in door, "the probe did not load the wire, so it proved nothing"
     assert door <= baseline, f"the core reached outside httpx: {sorted(door - baseline)}"
 
@@ -67,7 +67,7 @@ def test_the_sdk_is_not_in_the_doors_closure():
     shell door answers on a box with neither installed."""
     out = subprocess.run(
         [sys.executable, "-c", "import proximo.core.doors.cli, proximo.core.doors.mcp, "
-         "proximo.core.doors.mcphttp, proximo.core.doors.http, proximo.core.doors.a2a, sys; "
+         "proximo.core.doors.mcphttp, proximo.core.doors.http, proximo.core.doors.a2a.door, sys; "
          "print(sorted(m for m in sys.modules if m in ('mcp', 'pydantic')))"],
         capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]", out.stdout

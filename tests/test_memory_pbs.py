@@ -1,4 +1,4 @@
-"""PBS's shape for the estate memory (core/memory_pbs.py): datastores, namespaces, backup groups,
+"""PBS's shape for the estate memory (core/vendor/pbs/memory.py): datastores, namespaces, backup groups,
 remotes and sync/verify/prune jobs, kept in the vendor's own words and answered by its own ids. Field
 names are the vendor's documented ones (the PBS api-viewer schema: `store`, `name`, `ns`,
 `backup-type`, `backup-id`, `last-backup`, `backup-count`, `host`, `remote`, `remote-store`, `id`).
@@ -13,8 +13,11 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import arm, engine, memory, memory_pbs, memory_pve, spine, wire
 from proximo.core.doors import cli
+from proximo.core.engine import engine, memory, spine
+from proximo.core.vendor import arm, wire
+from proximo.core.vendor.pbs import memory as memory_pbs
+from proximo.core.vendor.pve import memory as memory_pve
 
 BOX = "https://unreachable.invalid:8007/api2/json"
 PVE_BOX = "https://unreachable.invalid:8006/api2/json"
@@ -1108,7 +1111,7 @@ def test_a_row_that_is_no_record_names_nothing(row):
 
 
 def test_a_token_swapped_after_the_permission_map_leaves_no_complete_learn(cfg, vendor):
-    """Lens on a79bb9a (older than the branch): the gap was judged by the token served at the END of the
+    """The gap was judged by the token served at the END of the
     pass, so a swap after the map left every list unowned and learn complete."""
     assert memory.learn("pbs", cfg=cfg, ledger_cfg=cfg)["complete"] is True
     real = vendor.call

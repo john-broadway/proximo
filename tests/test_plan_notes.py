@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from proximo.core import engine
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import build_proximo_json as bj  # noqa: E402
@@ -142,7 +142,7 @@ def test_a_note_gates_nothing(armed_plane, monkeypatch):
     assert (a["allowed"], a["reason"], a["needs"]) == (b["allowed"], b["reason"], b["needs"])
 
 
-# --- one reading: the plan and the receipt judge the same call the same way (lens 1, BLOCKING) ----
+# --- one reading: the plan and the receipt judge the same call the same way ----------------------
 # The plan read `unique=n` as given (no note) while `coerce_args` sent the vendor `unique=False`
 # and the guest kept its identity. Both now read a boolean through `bool_word`.
 
@@ -166,7 +166,7 @@ def test_the_plan_and_the_receipt_read_unique_the_same_way(armed_plane, monkeypa
     try:
         engine.execute(row, args, cfg=armed_plane, path="/nodes/pve1/qemu")
     except ProximoError:
-        # refused before the wire, and ONLY for a value nobody reads as a boolean (lens 2: a word
+        # refused before the wire, and ONLY for a value nobody reads as a boolean (a word
         # dropped from the vocabulary was refused here and the test stayed green)
         assert isinstance(unique, list) or (isinstance(unique, str) and engine.bool_word(unique) is None)
         assert shown

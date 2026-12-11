@@ -8,7 +8,7 @@ instead of tracking whoever last had time. It writes `records/vendor.json.gz`, w
 ships; `tests/test_engine.py` pins the per-product operation counts, so a generator that drops
 addresses is a red test, not a silent 61%.
 
-Sources are the four api-viewer `apidoc.js` files named in `proximo.core.apitree.SOURCES`. They are
+Sources are the four api-viewer `apidoc.js` files named in `proximo.core.vendor.apitree.SOURCES`. They are
 NOT vendored (15.7 MB); this reads a local cache and `--fetch` refreshes it.
 
     python scripts/build_governance_table.py --cache .apidoc-cache [--fetch]
@@ -24,7 +24,8 @@ import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
-from proximo.core import apitree, rawdoor  # noqa: E402
+from proximo.core.engine import rawdoor  # noqa: E402
+from proximo.core.vendor import apitree  # noqa: E402
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "records" / "vendor.json.gz"
 
@@ -79,7 +80,11 @@ def properties(params: dict) -> dict:
     for name in dict.fromkeys(n for v in variants for n in v):
         if name in out:
             continue
-        spec = next(v[name] for v in variants if name in v)
+        carrying = [v[name] for v in variants if name in v]
+        spec = carrying[0]
+        # A word the variants do not all publish with the same value is not this parameter's word.
+        spec = {k: x for k, x in spec.items()
+                if k not in _VARIANT_WORDS or all(c.get(k, _ABSENT) == x for c in carrying)}
         if not all(name in v and not v[name].get("optional") for v in variants):
             spec = {**spec, "optional": 1}
         out[name] = spec
@@ -158,6 +163,27 @@ def gates() -> dict[str, list[tuple[str, str]]]:
     return {product: list(entries) for product, entries in rawdoor._GATED.items()}
 
 
+#: THE VENDOR'S OWN WORDS ABOUT A PARAMETER, kept as published and under the vendor's own keys (John,
+#: 2026-11-27: "if we are gating shouldnt it use the proxomox corpus to the letter ... that means we
+#: are offering a configurable wihtout explaining its use"). Until then the build kept the type, the
+#: optional flag and the first 200 characters of the description, so a plan could not show that a
+#: rollback's `start` defaults to 0.
+_PARAM_WORDS = ("default", "enum", "minimum", "maximum", "requires")
+
+#: The words a merged parameter keeps only when every variant that carries it publishes the same value.
+_VARIANT_WORDS = ("description", *_PARAM_WORDS)
+_ABSENT = object()
+
+
+def _param(spec: dict) -> dict:
+    """One parameter as the row carries it: type, optional, the vendor's whole sentence, and each of
+    `_PARAM_WORDS` the vendor published for it."""
+    out = {"type": spec.get("type"), "optional": bool(spec.get("optional")),
+           "description": spec.get("description") or ""}
+    out.update({k: spec[k] for k in _PARAM_WORDS if k in spec})
+    return out
+
+
 def build(cache: pathlib.Path) -> list[dict]:
     gated = gates()
     rows: list[dict] = []
@@ -184,14 +210,7 @@ def build(cache: pathlib.Path) -> list[dict]:
                     # A curated tool already stands guard here; the door points at it.
                     "gate": gate,
                     # The vendor's own parameter schema. Argument validation is PUBLISHED.
-                    "params": {
-                        name: {
-                            "type": spec.get("type"),
-                            "optional": bool(spec.get("optional")),
-                            "description": (spec.get("description") or "")[:200],
-                        }
-                        for name, spec in props.items()
-                    },
+                    "params": {name: _param(spec) for name, spec in props.items()},
                     # THE ONLY HUMAN-AUTHORED COLUMN. None = untiered = strictest handling.
                     "tier": None,
                     # The vendor's sentence for the address: what `find` ranks on.

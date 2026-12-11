@@ -1,5 +1,5 @@
 # PLAN's consults: the mutations whose plan takes a second look at the estate before the change,
-# and the judge that looks (proximo.core.consult.JUDGES).
+# and the judge that looks (proximo.core.engine.consult.JUDGES).
 #
 # A line is keyed on the ADDRESS, like every record, and carries `judge` (a name in JUDGES) and
 # `why` (what the vendor does not do, quoting it: bar 4, nothing here re-does Proxmox). The READS

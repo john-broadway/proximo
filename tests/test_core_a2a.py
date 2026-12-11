@@ -24,8 +24,8 @@ from a2a.client import A2ACardResolver, ClientConfig, ClientFactory  # noqa: E40
 from a2a.helpers.proto_helpers import get_data_parts, get_text_parts, new_data_message  # noqa: E402
 from a2a.types.a2a_pb2 import SendMessageRequest, TaskState  # noqa: E402
 
-from proximo.core import principal  # noqa: E402
-from proximo.core.doors import a2a as face  # noqa: E402
+from proximo.core.doors.a2a import door as face  # noqa: E402
+from proximo.core.engine import principal  # noqa: E402
 
 BASE = "http://localhost"
 SIX = ["audit_entries", "audit_verify", "proximo_call", "proximo_find", "proximo_plan", "proximo_read"]
@@ -95,7 +95,7 @@ async def test_a_refused_mutation_fails_the_task_with_the_spines_sentence(env, m
 
 
 async def test_rejections_land_in_the_core_ledger(env):
-    from proximo.core import rawdoor
+    from proximo.core.engine import rawdoor
     app = face.build_app()
     _, s1, t1, _ = await _send(app, {"tool": "pve_list_guests", "params": {}})
     _, s2, t2, _ = await _send(app, {"nothing": "here"})
@@ -184,7 +184,7 @@ def _probe(env, build: str) -> str:
 
 
 def test_the_door_serves_refuses_and_rejects_in_a_fresh_interpreter(env):
-    assert _probe(env, "from proximo.core.doors import a2a as f; app = f.build_app()") == "done"
+    assert _probe(env, "from proximo.core.doors.a2a import door as f; app = f.build_app()") == "done"
     assert {r["action"] for r in _rows(env)} == {"core.refuse", "a2a_rejected"}
 
 
@@ -194,7 +194,7 @@ def _badge(env):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from proximo.core.perimeter.badge import mint_badge, public_jwk
+    from proximo.core.doors.badge import mint_badge, public_jwk
 
     pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
@@ -220,7 +220,7 @@ async def test_a_badge_is_verified_by_the_camera_and_its_rows_land_in_the_core_l
 # A new task is built with no history, so the caller's message is not kept in it. Each planted
 # value below is the caller's own. The answer is kept with the task (for every holder of the
 # bearer, until the store deletes it): a plan's answer names its arguments, a secret-named one by
-# its fingerprint, a long one by its hash, a short non-secret one as it was sent.
+# its fingerprint, any other one as it was sent, whatever its length.
 
 BEARER = {"Authorization": "Bearer t0k"}
 PLANTED_PASSWORD = "PLANTED-password-7f3a9c2d"
@@ -316,18 +316,62 @@ async def test_a_second_client_on_the_same_bearer_reads_no_argument_back(env):
     assert PLANTED_PASSWORD not in listed
 
 
-async def test_a_long_non_secret_argument_comes_back_only_as_its_hash(env):
+async def _rest_answer(payload) -> str:
+    """The REST door's answer to the same call, as its body: what every door hands back for it."""
+    from proximo.core.doors import http as rest_door
+    app = rest_door.build_app(token="t0k")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE, headers=BEARER) as hx:
+        r = await hx.post(f"/tools/{payload['tool']}", json=payload["params"])
+    assert r.status_code == 200, r.text[:300]
+    return r.text
+
+
+PLANTED_LONG_PASSWORD = "PLANTED-password-" + "p" * 2000
+
+
+def _parts_are_rests(task, rest: str, value: str, whole_task: list[str]) -> None:
+    """What a kept answer may hold: each part of the `result` artifact, parsed, is REST's answer for the
+    same call; `value` appears in each part as many times as in REST's body, and nowhere else in the task (each
+    text in `whole_task` is a serialised response or read-back of it)."""
+    from google.protobuf.json_format import MessageToJson
+    expected = json.loads(rest)
+    (result,) = [a for a in task.artifacts if a.name == "result"]
+    parts = list(result.parts)
+    assert parts and parts[-1].media_type == "application/json"         # the exact answer, always last
+    for part in parts:
+        parsed = get_data_parts([part])[0] if part.HasField("data") else json.loads(part.text)
+        assert parsed == expected
+        assert MessageToJson(part).count(value) == rest.count(value)
+    for seen in whole_task:
+        assert seen.count(value) == rest.count(value) * len(parts)
+
+
+async def test_a_long_non_secret_argument_is_kept_only_as_the_answers_own_echo(env):
+    """Since every door hands the core's whole answer (5152260a), the plan's answer echoes a long non-secret
+    argument whole, as REST does: in each part of the answer, once, its own `arguments`. The message is not kept
+    (no history), and a secret-named argument of the same length is only its fingerprint, as on REST."""
+    payload = _create_user(comment=PLANTED_COMMENT, password=PLANTED_LONG_PASSWORD)
     app = face.build_app(token="t0k")
-    task, whole = await _send_whole(app, _create_user(comment=PLANTED_COMMENT), keep=True)
+    task, whole = await _send_whole(app, payload, keep=True)
     assert task.status.state == TaskState.TASK_STATE_COMPLETED
+    assert len(task.history) == 0
     got, listed = await _read_back(app, task.id)
+    rest = await _rest_answer(payload)
+    assert rest.count(PLANTED_COMMENT) == 1                        # once: the answer's own `arguments`
+    _parts_are_rests(task, rest, PLANTED_COMMENT, [whole, got, listed])  # once in each part, nowhere else
     for seen in (whole, got, listed):
-        assert PLANTED_COMMENT not in seen
+        assert PLANTED_LONG_PASSWORD not in seen
+    answers = get_data_parts(task.artifacts[0].parts) + [json.loads(t) for t in get_text_parts(task.artifacts[0].parts)]
+    assert len(answers) == 2                                        # the Struct copy and the exact text
+    for answer in answers:                                          # the fingerprint in EVERY part
+        assert answer["arguments"]["comment"] == PLANTED_COMMENT
+        assert answer["arguments"]["password"] == json.loads(rest)["arguments"]["password"]
+        assert answer["arguments"]["password"].startswith("[redacted sha256:")
 
 
 async def test_a_short_non_secret_argument_is_kept_in_the_answer_and_nowhere_else(env):
-    """What IS kept: the plan's answer names a short non-secret argument as it was sent, and every
-    holder of the bearer reads that answer back; the message that carried it is not kept."""
+    """What IS kept: the plan's answer names a short non-secret argument as it was sent, once in each part, and
+    every holder of the bearer reads that answer back; the message that carried it is not kept."""
     short = "PLANTED-comment-short"
     app = face.build_app(token="t0k")
     task, whole = await _send_whole(app, _create_user(comment=short), keep=True)
@@ -335,20 +379,33 @@ async def test_a_short_non_secret_argument_is_kept_in_the_answer_and_nowhere_els
     answer = get_data_parts(task.artifacts[0].parts)[0]
     assert answer["arguments"]["comment"] == short
     assert len(task.history) == 0
-    for seen in (whole, got, listed):
-        assert seen.count(short) == 1                              # once: the answer's own line
+    rest = await _rest_answer(_create_user(comment=short))
+    assert rest.count(short) == 1                                  # once: the answer's own line
+    _parts_are_rests(task, rest, short, [whole, got, listed])      # once in each part, nowhere else
 
 
 @pytest.mark.parametrize("payload", [
     {"skill": LONG, "params": {}},                    # refused: the name is the long string
-    _create_user(comment=LONG),                       # completed: an argument is the long string
-], ids=["refused-name", "completed-argument"])
+], ids=["refused-name"])
 async def test_a_90000_character_input_is_not_carried_back(env, payload):
     app = face.build_app(token="t0k")
     task, whole = await _send_whole(app, payload, keep=True)
     got, listed = await _read_back(app, task.id)
     for seen in (whole, got, listed):
         assert "q" * 1000 not in seen and len(seen) < len(LONG)
+
+
+async def test_a_90000_character_argument_is_carried_back_only_as_the_answers_own_echo(env):
+    """An argument the long string IS comes back as every door hands it, in the answer's own `arguments`, once in
+    each part, as on REST; the message that carried it is not kept (no history)."""
+    payload = _create_user(comment=LONG)
+    app = face.build_app(token="t0k")
+    task, whole = await _send_whole(app, payload, keep=True)
+    assert len(task.history) == 0
+    got, listed = await _read_back(app, task.id)
+    rest = await _rest_answer(payload)
+    assert rest.count(LONG) == 1
+    _parts_are_rests(task, rest, LONG, [whole, got, listed])       # once in each part, nowhere else
 
 
 def _answer_only(task) -> dict:
@@ -364,16 +421,25 @@ def _answer_only(task) -> dict:
     return blank({"status": whole["status"], "artifacts": whole.get("artifacts", [])})
 
 
-# Captured from the released 0.57.0 (88a554ff) for these two calls; the fix leaves the answer as it was.
-_PLAN_VERSION_AT_0_57_0 = {
+# Captured from the released 0.57.0 (88a554ff) for these two calls; the fix leaves the answer as it was. The plan
+# also carries the four facts every door hands whole since the core's whole answer (5152260a): `channel`, `needs`,
+# `tier` and `untrusted`, which 0.57.0's A2A answer left out.
+# The same answer again, last, as the exact JSON text REST writes for it.
+_PLAN_VERSION_TEXT = (
+    '{"address":"GET /version","plane":"pve","access":"read","tier":null,"why":null,"untrusted":false,'
+    '"channel":null,"allowed":true,"reason":"read","needs":null,"arguments":{},"published_parameters":{},'
+    '"vendor_door":{"verdict":"unknown","token":"none served","why":"no usable credential on this box (none set,'
+    ' or the file floor refused it): what a token holds is not read"}}')
+_PLAN_VERSION = {
     "status": {"state": "TASK_STATE_COMPLETED", "timestamp": "<ts>"},
     "artifacts": [{"artifactId": "<id>", "name": "result", "parts": [{"data": {
-        "access": "read", "address": "GET /version", "allowed": True, "arguments": {}, "plane": "pve",
+        "access": "read", "address": "GET /version", "allowed": True, "arguments": {}, "channel": None,
+        "needs": None, "plane": "pve", "tier": None, "untrusted": False,
         "published_parameters": {}, "reason": "read",
         "vendor_door": {"token": "none served", "verdict": "unknown",
                         "why": "no usable credential on this box (none set, or the file floor refused it):"
                                " what a token holds is not read"},
-        "why": None}}]}],
+        "why": None}}, {"mediaType": "application/json", "text": _PLAN_VERSION_TEXT}]}],
 }
 _UNKNOWN_TOOL_AT_0_57_0 = {
     "status": {"state": "TASK_STATE_FAILED", "timestamp": "<ts>",
@@ -385,10 +451,10 @@ _UNKNOWN_TOOL_AT_0_57_0 = {
 
 @pytest.mark.parametrize(("payload", "expected"), [
     ({"tool": "proximo_plan", "params": {"plane": "pve", "method": "GET", "path": "/version"}},
-     _PLAN_VERSION_AT_0_57_0),
+     _PLAN_VERSION),
     ({"tool": "nosuch", "params": {}}, _UNKNOWN_TOOL_AT_0_57_0),
 ], ids=["completed", "refused"])
-async def test_a_call_with_no_secret_gets_the_same_answer_as_0_57_0(env, payload, expected):
+async def test_a_call_with_no_secret_gets_the_answer_the_fix_leaves_as_it_was(env, payload, expected):
     task, _ = await _send_whole(face.build_app(token="t0k"), payload)
     assert _answer_only(task) == expected
 
@@ -431,7 +497,7 @@ async def test_a_follow_up_into_a_running_task_is_refused_and_kept_nowhere(env):
     from a2a.types.a2a_pb2 import GetTaskRequest, SendMessageConfiguration
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a.app import build_app
     core, rows = _HeldCore(), []
     app = build_app(None, token="t0k", dispatch=core, record=lambda *a, **k: rows.append((a, k)), words=None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE,
@@ -539,7 +605,7 @@ async def test_a_call_that_fails_before_its_task_keeps_no_message_in_the_store(e
     from a2a.types.a2a_pb2 import GetTaskRequest, SendMessageConfiguration
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import executor
+    from proximo.core.doors.a2a import executor
 
     async def fails_first(self, context, event_queue):
         raise RuntimeError("the executor failed before its task")
@@ -568,7 +634,7 @@ async def test_the_doors_store_saves_a_task_without_its_history():
     from a2a.helpers.proto_helpers import new_task
     from a2a.server.context import ServerCallContext
 
-    from proximo.core.perimeter.a2a.store import DoorTaskStore
+    from proximo.core.doors.a2a.store import DoorTaskStore
     store, context = DoorTaskStore(), ServerCallContext()
     task = new_task("t1", "c1", TaskState.TASK_STATE_SUBMITTED,
                     history=[new_data_message(_create_user(password=PLANTED_PASSWORD))])
@@ -592,14 +658,14 @@ class _Clock:
 
 
 def _door_clock(monkeypatch):
-    from proximo.core.perimeter.a2a import store
+    from proximo.core.doors.a2a import store
     clock = _Clock()
     monkeypatch.setattr(store, "_monotonic", clock, raising=False)
     return clock
 
 
 def _grace():
-    from proximo.core.perimeter.a2a import store
+    from proximo.core.doors.a2a import store
     return getattr(store, "TASK_GRACE_SECONDS", 60.0)
 
 
@@ -628,7 +694,7 @@ async def test_a_finished_task_is_gone_for_every_client_after_the_grace(env, mon
 async def test_a_running_task_is_never_deleted_however_long_it_runs(env, monkeypatch):
     from a2a.types.a2a_pb2 import GetTaskRequest, SendMessageConfiguration
 
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a.app import build_app
     clock, core = _door_clock(monkeypatch), _HeldCore()
     app = build_app(None, token="t0k", dispatch=core, record=lambda *a, **k: None, words=None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE,
@@ -654,8 +720,8 @@ async def test_the_store_holds_no_more_tasks_than_its_bound(env, monkeypatch):
     from a2a.types.a2a_pb2 import SendMessageConfiguration
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     monkeypatch.setattr(store, "MAX_TASKS", 3, raising=False)
     _door_clock(monkeypatch)
     core = _HeldCore()
@@ -724,7 +790,7 @@ async def test_a_cancel_is_refused_and_the_running_call_ends_as_it_would(env):
     from a2a.types.a2a_pb2 import CancelTaskRequest, GetTaskRequest, SendMessageConfiguration
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import app as perimeter
+    from proximo.core.doors.a2a import app as perimeter
     core = _HeldCore()
     app = perimeter.build_app(None, token="t0k", dispatch=core, record=lambda *a, **k: None, words=None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE,
@@ -777,7 +843,7 @@ async def test_a_call_that_ends_without_a_final_state_gives_its_place_back(env, 
     from a2a.server.tasks import TaskUpdater
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import executor, store
+    from proximo.core.doors.a2a import executor, store
     monkeypatch.setattr(store, "MAX_TASKS", 3, raising=False)
     clock = _door_clock(monkeypatch)
 
@@ -898,8 +964,8 @@ async def test_a_return_immediately_answer_is_there_for_the_grace(env, monkeypat
 async def test_ten_blocking_sends_at_a_bound_of_ten_all_run(env, monkeypatch):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     monkeypatch.setattr(store, "MAX_TASKS", 10, raising=False)
     _door_clock(monkeypatch)
     core = _HeldCore()
@@ -935,7 +1001,7 @@ def _two_badges(env):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from proximo.core.perimeter.badge import mint_badge, public_jwk
+    from proximo.core.doors.badge import mint_badge, public_jwk
     pins = env / "pins"
     pins.mkdir()
     badges = []
@@ -950,8 +1016,8 @@ def _two_badges(env):
 async def test_one_verified_caller_cannot_take_every_place(env, monkeypatch):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, badge_b) = _two_badges(env)
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     monkeypatch.setattr(store, "MAX_TASKS", 4, raising=False)
@@ -988,7 +1054,7 @@ async def test_the_send_response_carries_no_history_whatever_the_executors_order
     from a2a.server.tasks import TaskUpdater
     from a2a.types.a2a_pb2 import SendMessageConfiguration
 
-    from proximo.core.perimeter.a2a import executor
+    from proximo.core.doors.a2a import executor
 
     async def artifact_first(self, context, event_queue):
         updater = TaskUpdater(event_queue, context.task_id, context.context_id)
@@ -1013,9 +1079,9 @@ async def test_a_stream_closed_from_another_task_gives_its_place_back(env, monke
     from a2a.server.request_handlers import DefaultRequestHandler
     from a2a.types.a2a_pb2 import SendMessageConfiguration
 
-    from proximo.core.perimeter.a2a import app as perimeter
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.executor import ProximoAgentExecutor
+    from proximo.core.doors.a2a import app as perimeter
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.executor import ProximoAgentExecutor
     monkeypatch.setattr(store, "MAX_TASKS", 1, raising=False)
 
     async def one_event(self, params, context):
@@ -1045,7 +1111,7 @@ async def test_a_task_saved_finished_is_deleted_after_the_grace_with_no_word_fro
     from a2a.helpers.proto_helpers import new_task
     from a2a.server.context import ServerCallContext
 
-    from proximo.core.perimeter.a2a.store import DoorTaskStore
+    from proximo.core.doors.a2a.store import DoorTaskStore
     clock = _door_clock(monkeypatch)
     store, context = DoorTaskStore(), ServerCallContext()
     await store.save(new_task("t1", "c1", TaskState.TASK_STATE_COMPLETED), context)
@@ -1057,7 +1123,7 @@ async def test_a_task_saved_finished_is_deleted_after_the_grace_with_no_word_fro
 
 
 async def test_an_unknown_tool_name_is_recorded_by_its_length_and_fingerprint(env):
-    from proximo.core import rawdoor
+    from proximo.core.engine import rawdoor
     name = "Bearer " + PLANTED_PASSWORD
     app = face.build_app(token="t0k")
     task, _ = await _send_whole(app, {"tool": name, "params": {}})
@@ -1083,7 +1149,7 @@ async def test_finished_answers_in_their_grace_never_keep_a_new_call_out(env, mo
     from a2a.types.a2a_pb2 import GetTaskRequest
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
+    from proximo.core.doors.a2a import store
     monkeypatch.setattr(store, "MAX_TASKS", 3, raising=False)
     _door_clock(monkeypatch)
     app = face.build_app(token="t0k")
@@ -1109,8 +1175,8 @@ async def test_finished_answers_in_their_grace_never_keep_a_new_call_out(env, mo
 async def test_a_store_full_of_running_calls_refuses_a_new_one(env, monkeypatch):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     monkeypatch.setattr(store, "MAX_TASKS", 3, raising=False)
     _door_clock(monkeypatch)
     core = _HeldCore()
@@ -1139,8 +1205,8 @@ async def test_a_caller_who_floods_lets_go_of_its_own_answers_not_another_caller
     from a2a.types.a2a_pb2 import GetTaskRequest
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, badge_b) = _two_badges(env)
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     monkeypatch.setattr(store, "MAX_TASKS", 4, raising=False)
@@ -1195,7 +1261,7 @@ def _badges(env, names):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from proximo.core.perimeter.badge import mint_badge, public_jwk
+    from proximo.core.doors.badge import mint_badge, public_jwk
     pins = env / "pins"
     pins.mkdir()
     badges = []
@@ -1258,7 +1324,7 @@ async def test_a_verified_caller_reads_nothing_of_another_callers_tasks(env, mon
 
     from a2a.types.a2a_pb2 import ListTasksRequest, SendMessageConfiguration
 
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, badge_b) = _badges(env, ("agent-a", "agent-b"))
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     core = _HoldsWhatItIsTold()
@@ -1317,7 +1383,7 @@ async def test_a_bare_bearer_lists_nothing_and_reads_a_task_only_by_its_id(env, 
 
 async def test_an_answer_past_its_grace_is_deleted_whoever_asks_next(env, monkeypatch):
     """The purge that B's read starts deletes A's answer from the store, not only from its count."""
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, badge_b) = _badges(env, ("agent-a", "agent-b"))
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     clock = _door_clock(monkeypatch)
@@ -1341,8 +1407,8 @@ async def test_an_answer_past_its_grace_is_deleted_whoever_asks_next(env, monkey
 async def test_a_verified_callers_own_finished_answers_never_keep_it_out(env, monkeypatch):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, _) = _badges(env, ("agent-a", "agent-b"))
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     monkeypatch.setattr(store, "MAX_TASKS", 4, raising=False)
@@ -1369,8 +1435,8 @@ async def test_a_verified_callers_own_finished_answers_never_keep_it_out(env, mo
 
 @pytest.mark.parametrize("mode", ["bare-bearer", "badges"])
 async def test_a_flood_lets_go_of_another_holders_answer_only_on_a_bare_bearer(env, monkeypatch, mode):
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     badge_a = badge_b = None
     if mode == "badges":
         pins, (badge_a, badge_b) = _badges(env, ("agent-a", "agent-b"))
@@ -1403,8 +1469,8 @@ async def test_a_flood_lets_go_of_another_holders_answer_only_on_a_bare_bearer(e
 async def test_a_store_full_refusal_is_the_same_whatever_another_caller_holds(env, monkeypatch, b_state):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, badge_b) = _badges(env, ("agent-a", "agent-b"))
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     monkeypatch.setattr(store, "MAX_TASKS", 4, raising=False)
@@ -1443,8 +1509,8 @@ async def test_a_store_full_refusal_is_the_same_whatever_another_caller_holds(en
 async def test_a_caller_full_refusal_names_only_the_askers_own_calls(env, monkeypatch, b_running):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, badge_b) = _badges(env, ("agent-a", "agent-b"))
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     monkeypatch.setattr(store, "MAX_TASKS", 10, raising=False)
@@ -1474,8 +1540,8 @@ async def test_a_caller_full_refusal_names_only_the_askers_own_calls(env, monkey
 async def test_a_caller_full_refusal_says_the_bound_in_force(env, monkeypatch):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, _) = _badges(env, ("agent-a", "agent-b"))
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     monkeypatch.setattr(store, "MAX_TASKS", 4, raising=False)
@@ -1502,8 +1568,8 @@ async def test_a_caller_full_refusal_says_the_bound_in_force(env, monkeypatch):
 async def test_no_answer_is_let_go_from_a_caller_holding_as_many_places_as_the_asker(env, monkeypatch):
     from a2a.utils.errors import A2AError
 
-    from proximo.core.perimeter.a2a import store
-    from proximo.core.perimeter.a2a.app import build_app
+    from proximo.core.doors.a2a import store
+    from proximo.core.doors.a2a.app import build_app
     pins, (badge_a, badge_b) = _badges(env, ("agent-a", "agent-b"))
     monkeypatch.setenv("PROXIMO_CALLER_KEYS_DIR", str(pins))
     monkeypatch.setattr(store, "MAX_TASKS", 2, raising=False)
@@ -1531,10 +1597,10 @@ async def test_no_answer_is_let_go_from_a_caller_holding_as_many_places_as_the_a
     assert refused.message == "this door holds its most tasks, 2; send again later"
 
 
-# Plants the last lens saw stay green, each with a test on the real store or the real door.
+# Plants the last review saw stay green, each with a test on the real store or the real door.
 
 async def test_running_calls_and_answers_in_their_grace_never_exceed_the_bound(env, monkeypatch):
-    from proximo.core.perimeter.a2a import store
+    from proximo.core.doors.a2a import store
     monkeypatch.setattr(store, "MAX_TASKS", 3, raising=False)
     _door_clock(monkeypatch)
     app = face.build_app(token="t0k")
@@ -1550,10 +1616,10 @@ async def test_running_calls_and_answers_in_their_grace_never_exceed_the_bound(e
 
 
 async def test_a_refused_runbook_call_is_recorded_by_its_name(env):
+    from proximo.core.doors.a2a.app import build_app
     from proximo.core.doors.dispatch import Core
-    from proximo.core.perimeter.a2a.app import build_app
-    from proximo.core.runbooks import Runbook
-    from proximo.core.words import Words
+    from proximo.core.engine.runbooks import Runbook
+    from proximo.core.engine.words import Words
     rows = []
     words = Words(None, (Runbook("restart", "Restart", "pve", "the operator's text"),), ())
     app = build_app(None, token="t0k", dispatch=Core(), words=words,
@@ -1569,7 +1635,7 @@ async def test_a_call_that_returned_before_its_first_save_keeps_its_answer_for_t
     from a2a.helpers.proto_helpers import new_task
     from a2a.server.context import ServerCallContext
 
-    from proximo.core.perimeter.a2a.store import DoorTaskStore
+    from proximo.core.doors.a2a.store import DoorTaskStore
     clock = _door_clock(monkeypatch)
     store, context = DoorTaskStore(), ServerCallContext()
     store.ended("t1")

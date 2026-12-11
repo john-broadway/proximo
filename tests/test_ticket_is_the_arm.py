@@ -17,9 +17,10 @@ import time
 import httpx
 import pytest
 
-from proximo.core import arm, engine, wire
 from proximo.core.doors import cli
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import arm, wire
 
 BOX = "https://pve.invalid:8006/api2/json"
 _REAL_CLIENT = httpx.Client          # captured once: a helper called twice in one test must not wrap its own patch
@@ -355,10 +356,10 @@ def test_a_ticket_for_another_box_or_product_is_never_sent_here(served, monkeypa
     assert seen == []
 
 
-# --- the lens (2026-11-05): five majors, eight minors, folded by class -----------------------------------
+# --- five majors, eight minors, folded by class -----------------------------------
 
 def test_a_ticket_is_exactly_the_vendors_shape_and_nothing_else(served):
-    """Lens 1 and 13: a ticket with a newline was accepted, served, read back as armed, and printed whole by
+    """A ticket with a newline was accepted, served, read back as armed, and printed whole by
     an h11 error. A ticket is PREFIX:user@realm:HEX8::base64 and nothing else; a user with `!` is a token."""
     good = _ticket()
     assert arm.ticket_fields(good) == ("PVE", "op@pam", int(good.split(":")[2], 16))
@@ -374,8 +375,8 @@ def test_a_ticket_is_exactly_the_vendors_shape_and_nothing_else(served):
 
 
 def test_a_cookie_or_csrf_in_any_error_text_is_scrubbed():
-    """Lens 1: the scrubber knew the token headers, not the cookie and CSRF ones the wire now sends."""
-    from proximo.core.secretfile import redact
+    """The scrubber knew the token headers, not the cookie and CSRF ones the wire now sends."""
+    from proximo.core.engine.secretfile import redact
     for text in ("Illegal header value b'PVEAuthCookie=PVE:op@pam:6AEC::sig'", "PBSAuthCookie=PBS:a@b:1::s; x",
                  "PDMAuthCookie=PDM:a@b:1::s", "CSRFPreventionToken: 6AEC:abcdef", "CSRFPreventionToken=6AEC:abcdef"):
         out = redact(text)
@@ -383,7 +384,7 @@ def test_a_cookie_or_csrf_in_any_error_text_is_scrubbed():
 
 
 def test_a_ticket_file_never_arms_pmg(served):
-    """Lens 2: PMG's wire logs in with a password; a hand-written PMG ticket file at its password path read armed."""
+    """PMG's wire logs in with a password; a hand-written PMG ticket file at its password path read armed."""
     _serve_ticket(served, _ticket("PMG", "root@pam"), box="https://pmg.invalid:8006/api2/json")
     for credential in (False, True):
         plane = wire.Plane("pmg", "https://pmg.invalid:8006/api2/json", str(served), credential=credential)
@@ -392,7 +393,7 @@ def test_a_ticket_file_never_arms_pmg(served):
 
 
 def test_a_box_that_names_nothing_never_matches(served, monkeypatch):
-    """Lens 5: a ticket whose box normalised to "" matched an unset base URL."""
+    """A ticket whose box normalised to "" matched an unset base URL."""
     for box in ("/", "   ", " / "):
         _serve_ticket(served, _ticket(), box=box)
         assert arm.served_credential(str(served))[0] == "unreadable", box
@@ -406,7 +407,7 @@ def test_a_box_that_names_nothing_never_matches(served, monkeypatch):
                                     "PVE:op@pam:0000000A::ab\ncd"])
 def test_arm_refuses_a_ticket_it_cannot_read_before_it_writes_anything(
         served, monkeypatch, terminal, capsys, tmp_path, answer):
-    """Lens 3: the verb served the vendor's answer first and parsed it second; a ticket the reader rejects clobbered
+    """The verb served the vendor's answer first and parsed it second; a ticket the reader rejects clobbered
     the served file and died uncaught with no row."""
     terminal.append("pw")
     _vendor(monkeypatch, [{"ticket": answer, "CSRFPreventionToken": "CSRF:1:abcdef", "username": "op@pam"}])
@@ -419,7 +420,7 @@ def test_arm_refuses_a_ticket_it_cannot_read_before_it_writes_anything(
 @pytest.mark.parametrize("body", [("text", "<html>"), ("json", {"data": None}), ("json", {"data": "x"}), ("json", {})])
 def test_a_login_answer_that_is_not_a_login_refuses_with_a_row_and_no_traceback(served, monkeypatch, terminal, capsys,
                                                                                 tmp_path, body):
-    """Lens 6."""
+    """A review's finding."""
     terminal.append("pw")
     kind, payload = body
 
@@ -444,15 +445,15 @@ def test_a_second_factor_asked_twice_and_a_closed_prompt_both_refuse_cleanly(ser
 
 
 def test_the_password_is_a_registered_secret_the_moment_it_is_sent(served, monkeypatch):
-    """Lens 7."""
-    from proximo.core.secretfile import redact
+    """A review's finding."""
+    from proximo.core.engine.secretfile import redact
     _vendor(monkeypatch, [{"ticket": _ticket(), "CSRFPreventionToken": "CSRF:1:x", "username": "op@pam"}])
     wire.ticket_login(_plane(served), "op@pam", "S3cretPassw0rd!")
     assert "S3cretPassw0rd" not in redact("boom username=op%40pam&password=S3cretPassw0rd!&new-format=1")
 
 
 def test_a_served_line_without_a_token_name_gives_no_default_user(served, monkeypatch, terminal, capsys):
-    """Lens 8: the fallback took the line up to `!`; a line with `@` and no `!` put the whole secret on stderr."""
+    """The fallback took the line up to `!`; a line with `@` and no `!` put the whole secret on stderr."""
     served.write_text("secret@realm.with.no.bang=THISISTHESECRETVALUE")
     terminal.append("pw")
     assert cli.main(["arm"]) == cli.EXIT_USAGE
@@ -461,7 +462,7 @@ def test_a_served_line_without_a_token_name_gives_no_default_user(served, monkey
 
 
 def test_the_read_only_token_sent_for_a_dead_or_future_ticket_keeps_the_permission_floor(served, monkeypatch, tmp_path):
-    """Lens 10."""
+    """A review's finding."""
     ro = tmp_path / "ro.tok"
     _serve_ticket(served, _ticket(age=-120))                                 # from the future: not trusted
     client, seen = _wire(monkeypatch, served, readonly=str(ro))
@@ -476,7 +477,7 @@ def test_the_read_only_token_sent_for_a_dead_or_future_ticket_keeps_the_permissi
 
 
 def test_the_served_label_names_a_ticket_as_a_ticket(served):
-    """Lens 11."""
+    """A review's finding."""
     _serve_ticket(served, _ticket())
     assert engine.served_label(arm.arm_state(_plane(served))) == "the served ticket, armed at plan time"
     _serve_ticket(served, _ticket(age=arm.TICKET_LIFETIME + 5))
@@ -485,7 +486,7 @@ def test_the_served_label_names_a_ticket_as_a_ticket(served):
 
 
 def test_a_registry_target_arms_by_name_logging_into_its_own_box(served, monkeypatch, terminal, tmp_path):
-    """Lens 4: `--serve <a target's token path>` logged into the ENV box as the target's user and served the env
+    """`--serve <a target's token path>` logged into the ENV box as the target's user and served the env
     box's ticket at the target's path. A target is armed by name: its box, its file, its user."""
     ttok = tmp_path / "target.tok"
     ttok.write_text("targetuser@pam!read=44444444-4444-4444-4444-444444444444")
@@ -499,7 +500,7 @@ def test_a_registry_target_arms_by_name_logging_into_its_own_box(served, monkeyp
     seen = _vendor(monkeypatch, [answer])
     assert cli.main(["arm", "--target", "other"]) == 0
     assert seen[0].url.host == "other.invalid" and "username=targetuser%40pam" in seen[0].content.decode()
-    from proximo.core import registry
+    from proximo.core.engine import registry
     target = registry.plane("pve", "other")
     assert target is not None and arm.arm_state(target).armed
     assert arm.served_credential(str(served))[0] == "token"                    # the env box is untouched

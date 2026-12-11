@@ -1,12 +1,12 @@
-"""LENS findings on 7e0f55a, each a failing assertion until fixed."""
+"""Findings on 7e0f55a, each a failing assertion until fixed."""
 from __future__ import annotations
 
 import time
 
 import pytest
 
-from proximo.core import engine, risk
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, risk
+from proximo.core.engine.errors import ProximoError
 
 
 class _W:

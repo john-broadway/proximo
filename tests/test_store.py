@@ -19,8 +19,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import engine, store, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, store
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 
 class _Wire:
@@ -66,34 +67,6 @@ def _store_dir(cfg):
 
 # --- 1. over the cap: whole and smaller, never cut ---------------------------------------------
 
-def test_a_default_read_over_the_cap_answers_whole_as_a_tally_and_the_minority(monkeypatch, cfg):
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
-    out, _ = _read(monkeypatch, cfg, _guests(300, stopped={3, 250}, locked={7}))
-    assert out["total"] == 300 and out["summarized"] is True
-    assert "data" not in out and "truncated" not in out
-    assert out["tally"]["status"] == {"running": 298, "stopped": 2}
-    assert out["tally"]["type"] == {"lxc": 300}
-    ids = sorted(r["id"] for r in out["minority"])
-    assert ids == ["lxc/103", "lxc/107", "lxc/350"]
-    assert {"id": "lxc/103", "vmid": 103, "name": "ct3", "node": "n1", "status": "stopped"} in out["minority"]
-    assert len(json.dumps(out)) <= 2048 + 1024      # the envelope's labels ride on top of the cap
-
-
-def test_rows_asked_for_by_name_are_still_cut_by_rows(monkeypatch, cfg):
-    """The control: `fields=` is a request for ROWS, so over the cap it is the old cut."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
-    out, _ = _read(monkeypatch, cfg, _guests(300), fields="all")
-    assert out["truncated"] is True and "summarized" not in out
-    out, _ = _read(monkeypatch, cfg, _guests(5))             # under the cap: rows, as always
-    assert "summarized" not in out and len(out["data"]) == 5
-
-
-def test_a_minority_too_big_for_the_cap_is_itself_cut_with_its_count(monkeypatch, cfg):
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
-    out, _ = _read(monkeypatch, cfg, _guests(300, stopped=set(range(0, 300, 2))))
-    assert out["tally"]["status"] == {"running": 150, "stopped": 150}
-    assert out["minority_total"] == 150 and out["minority_returned"] < 150
-
 
 # --- 2. the snapshot the door keeps --------------------------------------------------------------
 
@@ -125,8 +98,7 @@ def test_an_untrusted_answer_from_the_store_marks_the_session_like_the_read(monk
     monkeypatch.setattr(engine.spine, "fence_on", lambda: True)
     out, w = _read(monkeypatch, cfg, None, since="1m")
     assert w.calls == 0 and marks == [row.key] and out["untrusted"] is True
-    empty = {k: v for k, v in engine.spine.fence(row.key, []).items() if k != "warning"}   # no vendor word inside
-    assert out["changes"] == empty
+    assert out["changes"] == engine.spine.fence(row.key, [])           # fenced as the live read is, whole
 
 
 # --- 3. since: what changed, from disk ------------------------------------------------------------
@@ -190,7 +162,6 @@ def test_since_is_refused_on_a_bad_spelling_and_a_store_that_is_off(monkeypatch,
         _read(monkeypatch, cfg, None, since="24h")
 
 
-
 def test_a_day_file_is_kept_per_utc_day_and_old_days_are_pruned(monkeypatch, cfg):
     clock = [1_000_000.0]
     monkeypatch.setattr(store, "_now", lambda: clock[0])
@@ -232,26 +203,7 @@ def test_a_comma_list_in_another_order_is_not_a_change(monkeypatch, cfg):
     assert out["counts"]["changed"] == 1
 
 
-def test_a_mixed_list_judges_the_common_state_within_each_type(monkeypatch, cfg):
-    """Measured live: cluster resources over the cap named 18 of 37 rows exceptions, storage's
-    "available" read against the guests' "running". Within its type, only the odd one is odd."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1024")
-    rows = _guests(40, stopped={5}) + [
-        {"id": f"storage/n1/s{i}", "type": "storage", "node": "n1", "status": "available"} for i in range(8)]
-    out, _ = _read(monkeypatch, cfg, rows)
-    assert out["summarized"] is True
-    assert [r["id"] for r in out["minority"]] == ["lxc/105"]
-
-
-# --- LENS FOLD (sonnet, 2026-09-28, 4 BLOCKING), each watched red first --------------------------
-
-def test_a_summary_over_the_cap_itself_falls_back_to_the_row_cut(monkeypatch, cfg):
-    """Only the minority was bounded: 200 rows x 150 five-valued fields made a 9 KB 'summary'
-    against a 2 KB cap. A summary that does not fit is not smaller; the cut is."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
-    rows = [{"id": f"r{i}", **{f"f{j}": f"v{(i + j) % 5}" for j in range(150)}} for i in range(200)]
-    out, _ = _read(monkeypatch, cfg, rows)
-    assert "summarized" not in out and out["truncated"] is True
+# --- what a review found, each watched red first ---------------------------------------------------
 
 
 def test_a_log_with_a_level_keeps_its_lines(monkeypatch, cfg):
@@ -296,11 +248,10 @@ def test_a_symlink_planted_at_the_key_is_never_written_through(monkeypatch, cfg,
 
 
 def test_a_kept_read_withholds_what_the_rows_own_line_drops(monkeypatch, cfg):
-    """Lens 3 F7 (mutant E7): `_keep` snapshots a list read for `since=`, withholding by the row's
+    """`_keep` snapshots a list read for `since=`, withholding by the row's
     rule; nothing pinned the rule, so a store keeping `keys` raw stayed green. The control first:
     the record lands (a `_keep` that swallows everything would pass an absence check)."""
     import gzip
-    import json
     row = engine.resolve("pve", "GET", "/access/users")
     assert "keys" in row.secret[0]
     w = _Wire([{"userid": "root@pam", "keys": "a-second-factor-secret", "enable": True}])

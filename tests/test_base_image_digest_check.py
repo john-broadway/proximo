@@ -1,4 +1,4 @@
-"""The base-image digest check has a control of its own (claims lens, 2026-09-04).
+"""The base-image digest check has a control of its own.
 
 `scripts/base_image_digest_check.py` exists because the fold's "verified byte for byte
 against the registry" was an ad hoc one-liner nobody could re-run. The script that fixed

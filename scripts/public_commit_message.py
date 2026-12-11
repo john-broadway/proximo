@@ -64,7 +64,7 @@ def reason_for(version: str, body: str) -> str:
     # The thesis is the bold span that OPENS the entry. `\*\*(.+?)\*\*` looked right and was
     # not: `.+?` needs one character, so a literal `****` (an immediately-closed bold) does not
     # match empty, it skips forward and captures an unrelated LATER bold span as the "thesis".
-    # A mechanics lens produced a 2476-char runaway that way (2026-09-04); it only got caught
+    # A review produced a 2476-char runaway that way (2026-09-04); it only got caught
     # because it happened to trip the length ceiling below, which is the wrong check saving us.
     # Requiring a non-asterisk first character makes `****` fail HERE, in the named refusal.
     m = re.match(r"\*\*([^*]+(?:\*[^*]+)*)\*\*", body, re.S)

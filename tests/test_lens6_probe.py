@@ -1,5 +1,5 @@
 # ruff: noqa: F811, I001  (fixtures are imported from the net and undo tests, then used as arguments)
-"""Lens 6 against 40df3ec: what a failed request proves, what a failed safety snapshot costs, direct
+"""What a failed request proves, what a failed safety snapshot costs, direct
 rollbacks across planes, receipts for the once-guard's refusals, and the rate file's windows."""
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from test_core_pdm_rollback_net import (  # noqa: F401
 )
 from test_lens4_probe import _grant, _rollbacks, grants  # noqa: F401
 
-from proximo.core import engine, ledger, spine, undo
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, ledger, spine, undo
+from proximo.core.engine.errors import ProximoError
 
 PVE_QEMU = GUESTS[0][4]
 PDM_QEMU = GUESTS[2][4]
@@ -87,7 +87,7 @@ def test_an_attempt_that_provably_did_not_land_may_be_tried_again(plane, monkeyp
 
 
 def test_delivery_is_read_from_the_exception_alone():
-    d = engine._delivery
+    d = engine.delivery_of
     req = httpx.Request("POST", "https://pve.invalid/x")
     assert d(httpx.HTTPStatusError("x", request=req, response=httpx.Response(500, request=req))) == "answered"
     assert d(httpx.ConnectError("x")) == d(httpx.ConnectTimeout("x")) == d(httpx.PoolTimeout("x")) == "never-sent"

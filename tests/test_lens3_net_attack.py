@@ -1,5 +1,5 @@
 # ruff: noqa: F811, I001  (the `plane` fixture is imported from the net tests, then used as an argument)
-"""Lens 3 against ad7f0ec: probes of the rollback net and its consent binding, the findings fixed and
+"""Probes of the rollback net and its consent binding, the findings fixed and
 pinned, the held behaviours kept."""
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from test_core_pdm_rollback_net import (  # noqa: F401
     GUESTS, STORAGES, Api, _paths, _plan, _posts, _rollback, _rows, _wire, plane,
 )
 
-from proximo.core import engine, risk, safetynet, spine, undo
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, risk, safetynet, spine, undo
+from proximo.core.engine.errors import ProximoError
 
 PVE_QEMU = GUESTS[0][4]
 PVE_LXC = GUESTS[1][4]

@@ -1,0 +1,9 @@
+{
+ "body_bytes": 98,
+ "content_type": "application/json;charset=UTF-8",
+ "http_version": "HTTP/1.1",
+ "method": "PUT",
+ "path": "/api2/json/config/views/lab-view",
+ "reason_phrase": "Bad Request",
+ "status": 400
+}

@@ -46,7 +46,76 @@
     },
     "responses": {
      "200": {
-      "description": "Result (a PLAN for an unconfirmed mutation)."
+      "content": {
+       "application/json": {
+        "schema": {
+         "oneOf": [
+          {
+           "description": "The tool's answer.",
+           "type": "object"
+          },
+          {
+           "properties": {
+            "code": {
+             "enum": [
+              "ran_answer_unwritable",
+              "ran_unknown"
+             ]
+            },
+            "error": {
+             "description": "The sentence.",
+             "type": "string"
+            },
+            "intent": {
+             "description": "The id the call's ledger rows carry.",
+             "type": "string"
+            },
+            "ran": {
+             "description": "true: it ran; null: not known whether it did.",
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "recorded": {
+             "description": "Whether its outcome (or error) row is in the ledger.",
+             "type": "boolean"
+            },
+            "undo": {
+             "description": "Its undo capture, as an answer carries it.",
+             "oneOf": [
+              {
+               "properties": {
+                "id": {
+                 "type": "string"
+                }
+               },
+               "required": [
+                "id"
+               ],
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "error",
+            "code",
+            "ran",
+            "intent",
+            "undo",
+            "recorded"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Result (a PLAN for an unconfirmed mutation). Or, for a confirmed call whose answer cannot be handed back, its facts: `code` `ran_answer_unwritable` (the call ran) or `ran_unknown` (the request was sent and no status came back), never to be sent again unread (docs/SETUP.md)."
      },
      "400": {
       "description": "Malformed request (non-object body / missing param)."
@@ -64,7 +133,7 @@
       "description": "Content-Type must be application/json."
      },
      "502": {
-      "description": "The tool ran and failed (sanitized)."
+      "description": "A refusal (nothing ran), the vendor's error, or a read whose answer could not be written or read: `error` (sanitized). When the vendor answered an error status, its reason beside it under `code` `vendor_error`: `ran` false, `status`, `message`, `errors`."
      }
     },
     "summary": "audit_entries"
@@ -94,7 +163,76 @@
     },
     "responses": {
      "200": {
-      "description": "Result (a PLAN for an unconfirmed mutation)."
+      "content": {
+       "application/json": {
+        "schema": {
+         "oneOf": [
+          {
+           "description": "The tool's answer.",
+           "type": "object"
+          },
+          {
+           "properties": {
+            "code": {
+             "enum": [
+              "ran_answer_unwritable",
+              "ran_unknown"
+             ]
+            },
+            "error": {
+             "description": "The sentence.",
+             "type": "string"
+            },
+            "intent": {
+             "description": "The id the call's ledger rows carry.",
+             "type": "string"
+            },
+            "ran": {
+             "description": "true: it ran; null: not known whether it did.",
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "recorded": {
+             "description": "Whether its outcome (or error) row is in the ledger.",
+             "type": "boolean"
+            },
+            "undo": {
+             "description": "Its undo capture, as an answer carries it.",
+             "oneOf": [
+              {
+               "properties": {
+                "id": {
+                 "type": "string"
+                }
+               },
+               "required": [
+                "id"
+               ],
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "error",
+            "code",
+            "ran",
+            "intent",
+            "undo",
+            "recorded"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Result (a PLAN for an unconfirmed mutation). Or, for a confirmed call whose answer cannot be handed back, its facts: `code` `ran_answer_unwritable` (the call ran) or `ran_unknown` (the request was sent and no status came back), never to be sent again unread (docs/SETUP.md)."
      },
      "400": {
       "description": "Malformed request (non-object body / missing param)."
@@ -112,7 +250,7 @@
       "description": "Content-Type must be application/json."
      },
      "502": {
-      "description": "The tool ran and failed (sanitized)."
+      "description": "A refusal (nothing ran), the vendor's error, or a read whose answer could not be written or read: `error` (sanitized). When the vendor answered an error status, its reason beside it under `code` `vendor_error`: `ran` false, `status`, `message`, `errors`."
      }
     },
     "summary": "audit_verify"
@@ -166,7 +304,76 @@
     },
     "responses": {
      "200": {
-      "description": "Result (a PLAN for an unconfirmed mutation)."
+      "content": {
+       "application/json": {
+        "schema": {
+         "oneOf": [
+          {
+           "description": "The tool's answer.",
+           "type": "object"
+          },
+          {
+           "properties": {
+            "code": {
+             "enum": [
+              "ran_answer_unwritable",
+              "ran_unknown"
+             ]
+            },
+            "error": {
+             "description": "The sentence.",
+             "type": "string"
+            },
+            "intent": {
+             "description": "The id the call's ledger rows carry.",
+             "type": "string"
+            },
+            "ran": {
+             "description": "true: it ran; null: not known whether it did.",
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "recorded": {
+             "description": "Whether its outcome (or error) row is in the ledger.",
+             "type": "boolean"
+            },
+            "undo": {
+             "description": "Its undo capture, as an answer carries it.",
+             "oneOf": [
+              {
+               "properties": {
+                "id": {
+                 "type": "string"
+                }
+               },
+               "required": [
+                "id"
+               ],
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "error",
+            "code",
+            "ran",
+            "intent",
+            "undo",
+            "recorded"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Result (a PLAN for an unconfirmed mutation). Or, for a confirmed call whose answer cannot be handed back, its facts: `code` `ran_answer_unwritable` (the call ran) or `ran_unknown` (the request was sent and no status came back), never to be sent again unread (docs/SETUP.md)."
      },
      "400": {
       "description": "Malformed request (non-object body / missing param)."
@@ -184,7 +391,7 @@
       "description": "Content-Type must be application/json."
      },
      "502": {
-      "description": "The tool ran and failed (sanitized)."
+      "description": "A refusal (nothing ran), the vendor's error, or a read whose answer could not be written or read: `error` (sanitized). When the vendor answered an error status, its reason beside it under `code` `vendor_error`: `ran` false, `status`, `message`, `errors`."
      }
     },
     "summary": "proximo_call"
@@ -227,7 +434,76 @@
     },
     "responses": {
      "200": {
-      "description": "Result (a PLAN for an unconfirmed mutation)."
+      "content": {
+       "application/json": {
+        "schema": {
+         "oneOf": [
+          {
+           "description": "The tool's answer.",
+           "type": "object"
+          },
+          {
+           "properties": {
+            "code": {
+             "enum": [
+              "ran_answer_unwritable",
+              "ran_unknown"
+             ]
+            },
+            "error": {
+             "description": "The sentence.",
+             "type": "string"
+            },
+            "intent": {
+             "description": "The id the call's ledger rows carry.",
+             "type": "string"
+            },
+            "ran": {
+             "description": "true: it ran; null: not known whether it did.",
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "recorded": {
+             "description": "Whether its outcome (or error) row is in the ledger.",
+             "type": "boolean"
+            },
+            "undo": {
+             "description": "Its undo capture, as an answer carries it.",
+             "oneOf": [
+              {
+               "properties": {
+                "id": {
+                 "type": "string"
+                }
+               },
+               "required": [
+                "id"
+               ],
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "error",
+            "code",
+            "ran",
+            "intent",
+            "undo",
+            "recorded"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Result (a PLAN for an unconfirmed mutation). Or, for a confirmed call whose answer cannot be handed back, its facts: `code` `ran_answer_unwritable` (the call ran) or `ran_unknown` (the request was sent and no status came back), never to be sent again unread (docs/SETUP.md)."
      },
      "400": {
       "description": "Malformed request (non-object body / missing param)."
@@ -245,7 +521,7 @@
       "description": "Content-Type must be application/json."
      },
      "502": {
-      "description": "The tool ran and failed (sanitized)."
+      "description": "A refusal (nothing ran), the vendor's error, or a read whose answer could not be written or read: `error` (sanitized). When the vendor answered an error status, its reason beside it under `code` `vendor_error`: `ran` false, `status`, `message`, `errors`."
      }
     },
     "summary": "proximo_find"
@@ -295,7 +571,76 @@
     },
     "responses": {
      "200": {
-      "description": "Result (a PLAN for an unconfirmed mutation)."
+      "content": {
+       "application/json": {
+        "schema": {
+         "oneOf": [
+          {
+           "description": "The tool's answer.",
+           "type": "object"
+          },
+          {
+           "properties": {
+            "code": {
+             "enum": [
+              "ran_answer_unwritable",
+              "ran_unknown"
+             ]
+            },
+            "error": {
+             "description": "The sentence.",
+             "type": "string"
+            },
+            "intent": {
+             "description": "The id the call's ledger rows carry.",
+             "type": "string"
+            },
+            "ran": {
+             "description": "true: it ran; null: not known whether it did.",
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "recorded": {
+             "description": "Whether its outcome (or error) row is in the ledger.",
+             "type": "boolean"
+            },
+            "undo": {
+             "description": "Its undo capture, as an answer carries it.",
+             "oneOf": [
+              {
+               "properties": {
+                "id": {
+                 "type": "string"
+                }
+               },
+               "required": [
+                "id"
+               ],
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "error",
+            "code",
+            "ran",
+            "intent",
+            "undo",
+            "recorded"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Result (a PLAN for an unconfirmed mutation). Or, for a confirmed call whose answer cannot be handed back, its facts: `code` `ran_answer_unwritable` (the call ran) or `ran_unknown` (the request was sent and no status came back), never to be sent again unread (docs/SETUP.md)."
      },
      "400": {
       "description": "Malformed request (non-object body / missing param)."
@@ -313,7 +658,7 @@
       "description": "Content-Type must be application/json."
      },
      "502": {
-      "description": "The tool ran and failed (sanitized)."
+      "description": "A refusal (nothing ran), the vendor's error, or a read whose answer could not be written or read: `error` (sanitized). When the vendor answered an error status, its reason beside it under `code` `vendor_error`: `ran` false, `status`, `message`, `errors`."
      }
     },
     "summary": "proximo_plan"
@@ -321,7 +666,7 @@
   },
   "/tools/proximo_read": {
    "post": {
-    "description": "READ-ONLY: run a GET by /path, or by words with no slash. args = query parameters (params: old name). Rows come lean with a total; fields='all' or 'name,status' for others; over the cap you get counts and a next line. since='24h': what changed, from the door's snapshots. wait=N on .../tasks/{upid}/status waits up to N s (max 600). diagnose=true on a node or guest path: health and advisory flags. Credentials come back withheld.",
+    "description": "READ-ONLY: run a GET by /path, or by words with no slash. args = query parameters (params: old name). The vendor's data comes whole; fields='name,status' keeps only those keys. since='24h': what changed, from the door's snapshots. wait=N on .../tasks/{upid}/status waits up to N s (max 600). diagnose=true on a node or guest path: health and advisory flags. Credentials come back withheld.",
     "operationId": "proximo_read",
     "requestBody": {
      "content": {
@@ -372,7 +717,76 @@
     },
     "responses": {
      "200": {
-      "description": "Result (a PLAN for an unconfirmed mutation)."
+      "content": {
+       "application/json": {
+        "schema": {
+         "oneOf": [
+          {
+           "description": "The tool's answer.",
+           "type": "object"
+          },
+          {
+           "properties": {
+            "code": {
+             "enum": [
+              "ran_answer_unwritable",
+              "ran_unknown"
+             ]
+            },
+            "error": {
+             "description": "The sentence.",
+             "type": "string"
+            },
+            "intent": {
+             "description": "The id the call's ledger rows carry.",
+             "type": "string"
+            },
+            "ran": {
+             "description": "true: it ran; null: not known whether it did.",
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "recorded": {
+             "description": "Whether its outcome (or error) row is in the ledger.",
+             "type": "boolean"
+            },
+            "undo": {
+             "description": "Its undo capture, as an answer carries it.",
+             "oneOf": [
+              {
+               "properties": {
+                "id": {
+                 "type": "string"
+                }
+               },
+               "required": [
+                "id"
+               ],
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "error",
+            "code",
+            "ran",
+            "intent",
+            "undo",
+            "recorded"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Result (a PLAN for an unconfirmed mutation). Or, for a confirmed call whose answer cannot be handed back, its facts: `code` `ran_answer_unwritable` (the call ran) or `ran_unknown` (the request was sent and no status came back), never to be sent again unread (docs/SETUP.md)."
      },
      "400": {
       "description": "Malformed request (non-object body / missing param)."
@@ -390,7 +804,7 @@
       "description": "Content-Type must be application/json."
      },
      "502": {
-      "description": "The tool ran and failed (sanitized)."
+      "description": "A refusal (nothing ran), the vendor's error, or a read whose answer could not be written or read: `error` (sanitized). When the vendor answered an error status, its reason beside it under `code` `vendor_error`: `ran` false, `status`, `message`, `errors`."
      }
     },
     "summary": "proximo_read"

@@ -26,9 +26,9 @@ from starlette.applications import Starlette  # noqa: E402
 from starlette.routing import Mount  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
-from proximo.core import engine, principal, rawdoor  # noqa: E402
 from proximo.core.doors import http as face  # noqa: E402
-from proximo.core.errors import ProximoError  # noqa: E402
+from proximo.core.engine import engine, principal, rawdoor  # noqa: E402
+from proximo.core.engine.errors import ProximoError  # noqa: E402
 
 DOT_SHAPES = [
     "/nodes/localhost/network/.",          # the reporter's pbs shape
@@ -106,7 +106,7 @@ def test_discovery_stays_open_under_a_mount_prefix(env):
 
 
 def test_the_route_path_strips_only_a_whole_segment_prefix():
-    from proximo.core.perimeter.guard import _guarded_paths
+    from proximo.core.doors.guard import _guarded_paths
     assert _guarded_paths({"path": "/p/tools/x", "root_path": "/p"}) == ("/p/tools/x", "/tools/x")
     assert _guarded_paths({"path": "/px/tools", "root_path": "/p"}) == ("/px/tools",)
     assert _guarded_paths({"path": "/tools/x", "root_path": ""}) == ("/tools/x",)
@@ -138,13 +138,13 @@ def test_the_mcp_http_face_holds_under_a_mount_prefix(env):
 
 def test_the_a2a_face_holds_under_a_mount_prefix(env):
     pytest.importorskip("a2a")
-    from proximo.core.doors import a2a
+    from proximo.core.doors.a2a import door as a2a
     outer = Starlette(routes=[Mount("/proximo", app=a2a.build_app(token=TOKEN))])
     r = TestClient(outer, base_url="http://localhost").post("/proximo/", json={})
     assert r.status_code == 401, r.text
 
 
-# --- the lens's minor: a brace that is not a whole segment ------------------------------------
+# --- the review's minor: a brace that is not a whole segment ------------------------------------
 
 @pytest.mark.parametrize("path", ["/nodes/localhost/network/{/x}", "/nodes/{/qemu/100}", "/nodes/a{b}/status",
                                   "/nodes/{node}x/status", "/nodes/{}/status"])

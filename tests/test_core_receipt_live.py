@@ -1,6 +1,6 @@
 """The receipt over REAL `doctor.run` reports, not planted dicts.
 
-An independent lens and a security review each got estate identifiers through the first receipt
+An independent review and a security review each got estate identifiers through the first receipt
 by routes the planted fixture never took: a registry target's name inside the TOML error text,
 the CONTAIN trip file's free text, the operator's log basename in the sealed-archive name. Each is
 reproduced here against the live doctor, and a generated test injects an identifier-like string
@@ -13,8 +13,8 @@ import json
 
 import pytest
 
-from proximo.core import doctor, engine, receipt
 from proximo.core.doors import cli
+from proximo.core.engine import doctor, engine, receipt
 
 
 class _Down:

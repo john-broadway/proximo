@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from proximo.core import ledger
-from proximo.core.ledger import LedgerConfig, open_ledger
+from proximo.core.engine import ledger
+from proximo.core.engine.ledger import LedgerConfig, open_ledger
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "verify_ledger.py"

@@ -108,7 +108,7 @@ jobs:
       - name: Optional faces and their declared deps import together (extras leg only)
         if: matrix.extras != ''
         # The pacioli lesson: verifying the bare package while the extra ships the door called
-        # a dead door verified. Two layers, both needed (lens catch 2026-08-20 — the first
+        # a dead door verified. Two layers, both needed (the first
         # draft imported only the face modules, and every face defers `import uvicorn` into
         # serve time, so a broken ASGI stack would have smiled through): the REAL face modules
         # (the shims defer imports, so only these exercise the faces' import-time code), plus
@@ -116,4 +116,4 @@ jobs:
         # via mcp itself, so "missing" can't happen for those two — this still catches a
         # fresh-resolved release of any of them that breaks at import. a2a (a2a-sdk) and jwt
         # (PyJWT via a2a-sdk[signing]) are genuinely extras-only.
-        run: /tmp/smoke-env/bin/python -c "import proximo.core.perimeter.a2a.app, proximo.core.perimeter.rest, proximo.core.perimeter.mcp_http, uvicorn, starlette, cryptography, a2a, jwt; print('faces + declared extra deps import clean')"
+        run: /tmp/smoke-env/bin/python -c "import proximo.core.doors.a2a.app, proximo.core.doors.rest, proximo.core.doors.mcp_http, uvicorn, starlette, cryptography, a2a, jwt; print('faces + declared extra deps import clean')"

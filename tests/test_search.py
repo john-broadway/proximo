@@ -13,9 +13,10 @@ import pathlib
 
 import pytest
 
-from proximo.core import apitree, engine, search
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, search
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import apitree
 from test_tiers_harvest import bj  # the records, built with their checks
 
 BENCH = json.loads((pathlib.Path(__file__).parent / "fixtures" / "find-bench-0.44.json").read_text())
@@ -52,7 +53,7 @@ def test_the_gate_fails_the_old_every_word_rule():
     assert _hit5("line", True, every_word) < GATE[("line", True)]
 
 
-# --- the cases a lens named, and the rules, each on its own -------------------------------------
+# --- the cases a review named, and the rules, each on its own -------------------------------------
 
 def _addrs(out):
     return [(m["plane"], m["method"], m["path"]) for m in out["matches"]]
@@ -140,7 +141,7 @@ def test_a_planted_synonym_reaches_find():
     real = (bj.RECORDS / "vocab.toml").read_text()
     assert "\nhost = " not in real
     vendor, texts, _ = bj.read_inputs()
-    doc = bj.build(vendor, {**texts, "vocab.toml": real + '\nhost = { means = ["nodes"], why = "control [lens]" }\n'})
+    doc = bj.build(vendor, {**texts, "vocab.toml": real + '\nhost = { means = ["nodes"], why = "control [review]" }\n'})
     assert search.compile_vocab(doc["vocab"])["host"] == frozenset({"nodes"})
 
 
@@ -149,7 +150,7 @@ def test_a_planted_synonym_is_served_through_the_fixture(records):
     Without the priming this passed with `synonyms` missing from the fixture's cache list."""
     assert "host" not in search.synonyms()
     real = (bj.RECORDS / "vocab.toml").read_text()
-    records(**{"vocab.toml": real + '\nhost = { means = ["nodes"], why = "control [lens]" }\n'})
+    records(**{"vocab.toml": real + '\nhost = { means = ["nodes"], why = "control [review]" }\n'})
     assert search.synonyms()["host"] == frozenset({"nodes"})
 
 
@@ -172,7 +173,7 @@ def _wrong_singles(query_of) -> list[tuple[str, str, str, str]]:
 
 def test_planning_an_address_by_its_own_words_never_lands_on_another():
     """Over the WHOLE table: an address's own path words, with its method, resolve to that address
-    or to a choice, never silently to a different one. Lens 2026-09-29: the literal "post" was a
+    or to a choice, never silently to a different one. the literal "post" was a
     word to find, so "POST create subscription keys" planned /auto-install/prepared."""
     assert _wrong_singles(lambda r, words: words) == []
 
@@ -198,7 +199,7 @@ def test_plan_on_words_gives_a_choice_rather_than_a_guess():
 
 
 def test_the_stopword_cache_is_cleared_with_every_other_cache_built_from_the_table(monkeypatch):
-    """Lens 2 on D3 (L2-1): `_stopwords` is built from `_index` and was not in the fixture's cache
+    """`_stopwords` is built from `_index` and was not in the fixture's cache
     list, so a plant that put a filler word in a path segment left the stale set in place."""
     import functools
 

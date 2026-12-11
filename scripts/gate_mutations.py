@@ -31,28 +31,28 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-E = "src/proximo/core/engine.py"
-L = "src/proximo/core/ledger.py"
-SP = "src/proximo/core/spine.py"
-AT = "src/proximo/core/apitree.py"
-SI = "src/proximo/core/sight.py"
-C = "src/proximo/core/consult.py"
-MM = "src/proximo/core/memory.py"
-MP = "src/proximo/core/memory_pbs.py"
-MG = "src/proximo/core/memory_pmg.py"
-MD = "src/proximo/core/memory_pdm.py"
-MV = "src/proximo/core/memory_pve.py"
-DG = "src/proximo/core/diagnose.py"
-AR = "src/proximo/core/arm.py"
+E = "src/proximo/core/engine/engine.py"
+L = "src/proximo/core/engine/ledger.py"
+SP = "src/proximo/core/engine/spine.py"
+AT = "src/proximo/core/vendor/apitree.py"
+SI = "src/proximo/core/engine/sight.py"
+C = "src/proximo/core/engine/consult.py"
+MM = "src/proximo/core/engine/memory.py"
+MP = "src/proximo/core/vendor/pbs/memory.py"
+MG = "src/proximo/core/vendor/pmg/memory.py"
+MD = "src/proximo/core/vendor/pdm/memory.py"
+MV = "src/proximo/core/vendor/pve/memory.py"
+DG = "src/proximo/core/engine/diagnose.py"
+AR = "src/proximo/core/vendor/arm.py"
 CL = "src/proximo/core/doors/cli.py"
-WF = "src/proximo/core/wordsfile.py"
-WI = "src/proximo/core/instructions.py"
-WR = "src/proximo/core/runbooks.py"
-WW = "src/proximo/core/words.py"
-RS = "src/proximo/core/perimeter/rest.py"
-AC = "src/proximo/core/perimeter/a2a/card.py"
-AA = "src/proximo/core/perimeter/a2a/app.py"
-AX = "src/proximo/core/perimeter/a2a/executor.py"
+WF = "src/proximo/core/engine/wordsfile.py"
+WI = "src/proximo/core/engine/instructions.py"
+WR = "src/proximo/core/engine/runbooks.py"
+WW = "src/proximo/core/engine/words.py"
+RS = "src/proximo/core/doors/rest.py"
+AC = "src/proximo/core/doors/a2a/card.py"
+AA = "src/proximo/core/doors/a2a/app.py"
+AX = "src/proximo/core/doors/a2a/executor.py"
 MC = "src/proximo/core/doors/mcp.py"
 
 #: (name, file, the gate as written, the gate neutered)
@@ -634,13 +634,6 @@ M = [
     ('M201-MEMORY-ONLY-A-LIST-READ-THIS-PASS-IS-CALLED-ONE-THAT-COULD-NOT-OWN', MM,
      'for what, stamp, owner in lists if since(stamp) and not since(f"whole:{owner}")]',
      'for what, stamp, owner in lists if not since(f"whole:{owner}")]'),
-    # DIAGNOSE: a window the door's cap cut to no rows at all judged nothing, so it is not a clean section.
-    ('M202-DIAGNOSE-A-WINDOW-CUT-TO-NO-ROWS-IS-NOT-A-CLEAN-SECTION', DG,
-     '    if not kept and total:\n',
-     '    if False:\n'),
-    ('M203-DIAGNOSE-A-LIST-CUT-PARTWAY-IS-AN-INCOMPLETE-DIAGNOSIS', DG,
-     '    if tasks or not judged:',
-     '    if True:'),
     ('M204-DIAGNOSE-A-ROW-WITH-NO-USAGE-IS-NAMED-NOT-READ-AS-UNDER', DG,
      '                elif "absent" in flag and all(',
      '                elif False and all('),
@@ -650,12 +643,6 @@ M = [
     ('M206-DIAGNOSE-A-NEVER-FLAG-NAMES-ONLY-THAT-VALUE', DG,
      '                if (_same(v, flag["never"])) if "never" in flag else (not _same(v, flag["expect"])):',
      '                if (not _same(v, flag["never"])) if "never" in flag else (not _same(v, flag["expect"])):'),
-    ('M207-DIAGNOSE-AN-EVIDENCE-LIST-CUT-PARTWAY-IS-A-WINDOW', DG,
-     '    if tasks or not judged:',
-     '    if tasks:'),
-    ('M208-DIAGNOSE-A-REFUSED-PROJECTION-ASKS-AGAIN-BEFORE-IT-READS-RAW', DG,
-     '            if gone is None or len(asking) == 1:',
-     '            if True:'),
     ('M179-MEMORY-A-LIST-SHORT-OF-THE-VENDORS-ROW-OWNS-NOTHING', MM,
      '            if owner is not None and not _rows_as_published(plane, template, data):\n',
      '            if False:\n'),
@@ -845,15 +832,13 @@ M = [
     ('M256-SHELL-WHAT-AUDIT-DOES-NOT-TAKE-IS-REFUSED', CL,
      '    if not argv or argv[0] not in _AUDIT_FLAGS:\n        return None\n',
      '    if not argv:\n        return None\n'),
-    ('M257-DOCTOR-A-CHAIN-WITH-NO-ROWS-IS-NOT-OK', "src/proximo/core/doctor.py",
+    ('M257-DOCTOR-A-CHAIN-WITH-NO-ROWS-IS-NOT-OK', "src/proximo/core/engine/doctor.py",
      '("no rows" if not v.entries else "ok")', '("ok")'),
-    ('M258-PROVE-NO-CAP-TRIMS-THE-LOST-OUTCOME-LINE', "src/proximo/core/rawdoor.py",
-     '"restores", "called_path", "total", "returned", "receipt")', '"restores", "called_path", "total", "returned")'),
     ('M259-PROVE-AN-ARCHIVE-WITH-NO-ROWS-IS-NOT-OK', MC,
      '        return {"ok": None if v.ok and not v.entries else v.ok,', '        return {"ok": v.ok,'),
     ('M254-PROVE-AN-EMPTIED-LEDGER-IS-NOT-OK', MC,
      '        if v.ok and v.entries == 0 and pin is None and anchored is None:\n', '        if False:\n'),
-    ('M252-DOCTOR-THE-SAME-USER-LINE-IS-SAID', "src/proximo/core/sameuser.py",
+    ('M252-DOCTOR-THE-SAME-USER-LINE-IS-SAID', "src/proximo/core/engine/sameuser.py",
      '    if kinds:\n', '    if False:\n'),
     # the shell's exit says how the work ended (#142 items 2 to 4 and 30, 2026-11-27)
     ('M260-SHELL-A-FAILED-TASK-IS-NOT-EXIT-ZERO', CL,

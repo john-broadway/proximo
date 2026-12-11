@@ -1,3 +1,7 @@
 # Known test fixtures that a scanner reads as a credential. One fingerprint per line, each with its why.
 # tests/test_risk_hint.py sentinel before bc37351 built it in parts: a made-up string the risk hint must never echo.
 7e0f55aa2485d34749ccc85c696ab426123dd03c:tests/test_risk_hint.py:generic-api-key:28
+# tests/test_the_core_is_whole.py: a made-up subscription key (pve4c-0123456789) the read must withhold.
+5152260a7669a7420fca15a09eabc404e104625b:tests/test_the_core_is_whole.py:generic-api-key:78
+# tests/test_an_answer_holding_inf_or_nan_reaches_every_door.py: a made-up cloud-init password (held-marker-9c1) the answer text must withhold.
+d984b66b13425366daffb18ab37d9d747158f6bd:tests/test_an_answer_holding_inf_or_nan_reaches_every_door.py:generic-api-key:183

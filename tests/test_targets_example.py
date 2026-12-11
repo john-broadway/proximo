@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from proximo.core import registry
-from proximo.core.errors import ProximoError
+from proximo.core.engine import registry
+from proximo.core.engine.errors import ProximoError
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "packaging" / "targets.example.toml"
 

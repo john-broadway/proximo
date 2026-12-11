@@ -67,7 +67,7 @@ def test_a_whitespace_only_thesis_refuses_instead_of_crashing():
 def test_an_immediately_closed_bold_refuses_instead_of_capturing_a_later_span():
     """`****` must fail as "no thesis", not run away and grab an unrelated bold span.
 
-    Mechanics lens, 2026-09-04: the old `\\*\\*(.+?)\\*\\*` needed one character, so a literal
+    On 2026-09-04 the old `\\*\\*(.+?)\\*\\*` needed one character, so a literal
     `****` skipped forward and captured a LATER bold span as the thesis, producing a 2476-char
     runaway. It was caught only because the length ceiling happened to trip, which is the wrong
     check saving the release; a shorter accidental match would have shipped a nonsense subject.

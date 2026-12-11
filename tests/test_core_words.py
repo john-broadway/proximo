@@ -1,8 +1,8 @@
-"""The one read at a door's start (`core/words.py`): both halves of the operator's words, read
+"""The one read at a door's start (`core/engine/words.py`): both halves of the operator's words, read
 once, each refusal said once on stderr, and nothing read at all for a door with no bearer."""
 import pytest
 
-from proximo.core import instructions, words, wordsfile
+from proximo.core.engine import instructions, words, wordsfile
 
 TEXT = "Every call names a target.\n"
 

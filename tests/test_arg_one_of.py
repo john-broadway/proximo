@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from proximo.core import engine
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import build_proximo_json as bj  # noqa: E402
@@ -198,13 +198,13 @@ def test_a_rule_on_a_read_refuses_every_address(monkeypatch):
         _clear_data_caches()
 
 
-# --- what counts as naming a flag is what the wire will send (lens: noout=[] reached the wire empty) ----
+# --- what counts as naming a flag is what the wire will send (noout=[] reached the wire empty) ----
 
 @pytest.mark.parametrize("value", [True, False, 0, 1, 2, -1, "0", "1", "true", "false", " x "])
 def test_a_value_the_wire_sends_names_its_flag(value):
     import httpx
 
-    from proximo.core import wire
+    from proximo.core.vendor import wire
     assert engine._names_it(value) is True
     body = httpx.Request("PUT", "https://pve.invalid/x", data=wire._form({"noout": value})).content
     assert body.startswith(b"noout=")                                    # accepted only if the body carries it
@@ -214,7 +214,7 @@ def test_a_value_the_wire_sends_names_its_flag(value):
 def test_a_value_the_wire_drops_or_the_vendor_cannot_read_names_nothing(armed_plane, monkeypatch, value):
     import httpx
 
-    from proximo.core import wire
+    from proximo.core.vendor import wire
     assert engine._names_it(value) is False
     w = Wire()
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
@@ -223,7 +223,7 @@ def test_a_value_the_wire_drops_or_the_vendor_cannot_read_names_nothing(armed_pl
     with pytest.raises(ProximoError, match="at least one of"):
         engine.execute(row, {"noout": value}, cfg=armed_plane, path=FLAGS)
     assert not any(m == "PUT" for m, _, _ in w.calls)
-    if value in ([], ()):                      # the shape the lens found: an EMPTY body at the vendor
+    if value in ([], ()):                      # the shape the review found: an EMPTY body at the vendor
         assert httpx.Request("PUT", "https://pve.invalid/x", data=wire._form({"noout": value})).content == b""
 
 

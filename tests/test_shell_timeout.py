@@ -8,8 +8,9 @@ import subprocess
 
 import pytest
 
-from proximo.core import doctor, receipt, shell
-from proximo.core.errors import ProximoError
+from proximo.core.engine import doctor, receipt
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import shell
 
 
 @pytest.fixture

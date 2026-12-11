@@ -1,12 +1,12 @@
 """Every address whose vendor RETURN schema names a credential-shaped field: the second source
 of `records/secrets.toml`, generated so a guard can hold the record to it. Every method:
-until 2026-10-04 this scanned GETs alone, and two lenses found the class it left out, a MUTATION
+until 2026-10-04 this scanned GETs alone, and two reviews found the class it left out, a MUTATION
 whose answer is a one-time secret its read never shows (a token mint's value, a second factor's
 recovery codes, an auto-generated storage encryption key).
 
 The first source (every read a backend strips) is scanned from the code by
 tests/test_secret_record.py. This one reads the published api-viewer (`apidoc.js`, the same
-four URLs `proximo.core.apitree.SOURCES` names) and writes `tests/fixtures/vendor-secret-returns.json`:
+four URLs `proximo.core.vendor.apitree.SOURCES` names) and writes `tests/fixtures/vendor-secret-returns.json`:
 `{"plane:METHOD /path": [field, ...]}` for every return-schema field whose NAME looks like a
 credential. A name is a candidate, not a verdict: the guard makes every candidate either a
 record line or a named exclusion with its reason.
@@ -22,7 +22,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from proximo.core.apitree import SOURCES
+from proximo.core.vendor.apitree import SOURCES
 
 OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "vendor-secret-returns.json"
 #: a credential-shaped last name segment; wide on purpose (the guard sorts the candidates)

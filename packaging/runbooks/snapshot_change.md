@@ -2,7 +2,7 @@
 
 plane: pve
 
-Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed or cut read, failed write, timeout: stop.
+Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed read, failed write, timeout: stop.
 
 1. GET /nodes/{node}/qemu/{vmid}/status/current with fields=name,status. The operator confirms the name. GET /nodes/{node}/qemu/{vmid}/pending with fields=key: stop if empty or it has lock. Note which keys to change are absent (fields refuses those). GET /nodes/{node}/qemu/{vmid}/config with fields naming the others; note values. If running and a file will prove it, the operator opens the agent lane; GET /nodes/{node}/qemu/{vmid}/agent/file-read and note it.
 2. GET /nodes/{node}/qemu/{vmid}/snapshot with fields=name. Pick a unique new name. POST /nodes/{node}/qemu/{vmid}/snapshot with snapname, vmstate=0.

@@ -14,8 +14,8 @@ import os
 
 import pytest
 
-from proximo.core import ledger as L
-from proximo.core.ledger import AuditLedger, LedgerConfig, open_ledger
+from proximo.core.engine import ledger as L
+from proximo.core.engine.ledger import AuditLedger, LedgerConfig, open_ledger
 
 
 def _rows(path: str) -> list[dict]:
@@ -151,7 +151,7 @@ def test_the_door_can_verify_an_archive(tmp_path, monkeypatch):
 
 
 def test_verify_chain_refuses_a_row_after_the_seal(tmp_path):
-    """LENS B2. The one verifier built for SEALED archives did not check the seal was terminal:
+    """The one verifier built for SEALED archives did not check the seal was terminal:
     a row appended after `audit_rotate{sealed:true}` verified as ok. Same rule as verify()."""
     path, key = _mixed(tmp_path)
     open_ledger(LedgerConfig(audit_log_path=path))
@@ -165,3 +165,140 @@ def test_verify_chain_refuses_a_row_after_the_seal(tmp_path):
                            separators=(",", ":")) + "\n")
     v = L.verify_chain(archive, key)
     assert not v.ok and v.broken_at == len(rows) + 1 and "seal" in v.reason
+
+
+def test_no_row_of_a_doors_session_follows_its_session_end(tmp_path):
+    """`session_end` written as a door's last row (`last=True`): no row of that door's session is written after it,
+    so a call still running when a door ends on SIGTERM never lands after its end. The end is the session's: a
+    writer in the same process outside it (another thread, the door's caller once it returns) goes on writing."""
+    import contextvars
+    import threading
+
+    from proximo.core.engine.errors import ProximoError
+    log = AuditLedger(str(tmp_path / "audit.log"))
+    session = L.open_session()
+    try:
+        in_session = contextvars.copy_context()          # what a call the door runs carries (anyio copies it)
+        log.record("session_end", target="face/stdio", last=True)
+        with pytest.raises(ProximoError, match="no row is written after it"):
+            log.record("core.execute", target="/late", mutation=True)
+        with pytest.raises(ProximoError, match="no row is written after it"):
+            in_session.run(log.record, "core.execute", target="/late-worker", mutation=True)
+        other: list[BaseException | None] = []
+
+        def elsewhere() -> None:          # a thread of the embedder's own: no session in its context
+            try:
+                log.record("embedder.row", target="/elsewhere")
+                other.append(None)
+            except ProximoError as e:     # the refusal, carried to the assert
+                other.append(e)
+        t = threading.Thread(target=elsewhere)
+        t.start()
+        t.join()
+        assert other == [None], other
+    finally:
+        L.close_session(session)
+    log.record("core.execute", target="/after-return")
+    assert [json.loads(x)["target"] for x in open(tmp_path / "audit.log")] == [
+        "face/stdio", "/elsewhere", "/after-return"]
+
+
+def test_a_session_ended_from_another_thread_names_its_session(tmp_path):
+    """SIGTERM's way out runs on a thread of its own, whose context carries no session: it names the session it
+    ends, and the session's own calls are the ones held."""
+    import threading
+
+    from proximo.core.engine.errors import ProximoError
+    log = AuditLedger(str(tmp_path / "audit.log"))
+    session = L.open_session()
+    try:
+        sid = L.current_session()
+        t = threading.Thread(target=lambda: log.record("session_end", target="face/stdio", last=True, session=sid))
+        t.start()
+        t.join()
+        with pytest.raises(ProximoError, match="no row is written after it"):
+            log.record("core.execute", target="/late", mutation=True)
+    finally:
+        L.close_session(session)
+    log.record("core.execute", target="/after-return")
+
+
+def test_a_last_row_outside_any_session_is_refused(tmp_path):
+    """`last=True` ends a session; with none to end it would end nothing, so it is refused, not ignored."""
+    log = AuditLedger(str(tmp_path / "audit.log"))
+    with pytest.raises(ValueError, match="no session"):
+        log.record("session_end", target="face/stdio", last=True)
+
+
+_BESIDE_THE_DOOR = r'''
+import http.server, json, os, sys, threading, time
+d = os.environ["BESIDE_DIR"]
+TOKEN = "test@pam!t=00000000-0000-0000-0000-000000000000"
+
+
+class Vendor(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"data": [{"node": "pve1"}]}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Vendor)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+for name in ("token", "arm"):
+    with open(os.path.join(d, name), "w") as f:
+        f.write(TOKEN)
+    os.chmod(os.path.join(d, name), 0o600)
+os.environ.update(PROXIMO_API_BASE_URL=f"http://127.0.0.1:{server.server_address[1]}/api2/json",
+                  PROXIMO_TOKEN_PATH=os.path.join(d, "token"), PROXIMO_ARM_SOURCE=os.path.join(d, "arm"),
+                  PROXIMO_AUDIT_LOG=os.path.join(d, "audit.log"))
+from proximo.core.doors import mcp
+from proximo.core.engine.ledger import LedgerConfig, open_ledger
+stdin_r, stdin_w = os.pipe()
+os.dup2(stdin_r, 0)
+refused, stop = [], threading.Event()
+
+
+def beside():
+    ledger = open_ledger(LedgerConfig.from_env())
+    while not stop.is_set():
+        try:
+            ledger.record("embedder.row", target="/beside")
+        except Exception as e:
+            refused.append(f"{type(e).__name__}: {e}")
+        time.sleep(0.002)
+
+
+writer = threading.Thread(target=beside)
+writer.start()
+threading.Timer(1.0, os.close, args=(stdin_w,)).start()     # stdin EOF: the door ends and returns
+code = mcp.main([])
+time.sleep(0.5)
+stop.set()
+writer.join()
+with open(os.path.join(d, "said.json"), "w") as f:      # not stdout: mcp 1's stdio server closes it on return
+    json.dump({"code": code, "refused": refused}, f)
+'''
+
+
+@pytest.mark.parametrize("run", range(3))
+def test_a_writer_beside_the_stdio_door_in_its_process_is_never_held_by_its_end(tmp_path, run):
+    """The stdio door runs in a process where another thread writes ledger rows. The door ends on stdin EOF and
+    returns: `session_end` is written, the other thread's rows are never refused, and they go on after it."""
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PROXIMO_") or k == "PROXIMO_ENV_FILE"}
+    env["BESIDE_DIR"] = str(tmp_path)
+    p = subprocess.run([sys.executable, "-"], input=_BESIDE_THE_DOOR.encode(), env=env, capture_output=True,
+                       timeout=120)            # the script on stdin; it then gives the door a stdin of its own
+    assert p.returncode == 0, p.stderr.decode(errors="replace")[-800:]
+    said = json.loads((tmp_path / "said.json").read_text())
+    assert said == {"code": 0, "refused": []}, said
+    actions = [json.loads(x)["action"] for x in open(tmp_path / "audit.log", encoding="utf-8")]
+    assert "session_end" in actions, actions[-5:]
+    assert actions.index("session_end") < len(actions) - 1 and actions[-1] == "embedder.row", actions[-5:]

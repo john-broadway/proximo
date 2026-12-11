@@ -1,5 +1,5 @@
 # ruff: noqa: F811, I001  (fixtures are imported from the net and undo tests, then used as arguments)
-"""Lens 5 against fe6b972: the spend step, the once-lock, `_attempts`, the fence; each finding fixed."""
+"""The spend step, the once-lock, `_attempts`, the fence; each finding fixed."""
 from __future__ import annotations
 
 import contextlib
@@ -15,8 +15,8 @@ from test_core_undo import (  # noqa: F401
 from test_core_undo import _wire as _undo_wire
 from test_lens4_probe import _grant, _rollbacks, grants  # noqa: F401
 
-from proximo.core import engine, ledger, spine, undo
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, ledger, spine, undo
+from proximo.core.engine.errors import ProximoError
 
 PVE_QEMU = GUESTS[0][4]
 CONFIG = "/nodes/pve1/qemu/100/config"
@@ -258,7 +258,7 @@ def _mark_fails(monkeypatch):
 def test_a_shell_command_whose_taint_mark_fails_spent_nothing_and_left_nothing_open(
         monkeypatch, tmp_path, armed_plane):
     import test_core_shell_snapshot as ss
-    from proximo.core import shell
+    from proximo.core.vendor import shell
     monkeypatch.setenv(shell.TARGET_ENV, "pve")
     monkeypatch.setenv("PROXIMO_ENABLE_EXEC", "1")
     monkeypatch.setenv("PROXIMO_CT_ALLOWLIST", ss.CT)
@@ -391,7 +391,7 @@ def test_two_deletes_racing_for_one_create_delete_once(box, monkeypatch):
 
 
 def _lcfg(tmp_path):
-    from proximo.core.ledger import LedgerConfig
+    from proximo.core.engine.ledger import LedgerConfig
     return LedgerConfig(audit_log_path=str(tmp_path / "audit.log"))
 
 

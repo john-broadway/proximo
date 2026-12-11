@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from proximo.core import shell
+from proximo.core.vendor import shell
 
 
 @pytest.mark.parametrize("vmid", ["\u0661\u0660\u0661", "\uff11\uff10\uff11", "1\u0660\u0661"])

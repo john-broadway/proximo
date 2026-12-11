@@ -1,7 +1,7 @@
 """The core door as REST: the six tools behind the 0.44 HTTP perimeter, the core's engine behind
 them, the 0.44 server never loaded, and who asked on every row.
 
-`proximo.core.perimeter.rest.build_app` is handed a `dispatch.Core` and the core's row writer; this file pins
+`proximo.core.doors.rest.build_app` is handed a `dispatch.Core` and the core's row writer; this file pins
 what that buys: the OpenAPI document lists the six and nothing else, a refused mutation answers
 the spine's own sentence, a rejected request leaves its row in the CORE ledger, the perimeter is
 the shared one, and a fresh interpreter can build the door, be refused by it and reject an unknown
@@ -21,8 +21,8 @@ pytest.importorskip("starlette", reason="the [http] extra is not installed")
 
 from starlette.testclient import TestClient  # noqa: E402
 
-from proximo.core import principal  # noqa: E402
 from proximo.core.doors import http as face  # noqa: E402
+from proximo.core.engine import principal  # noqa: E402
 
 SIX = ["audit_entries", "audit_verify", "proximo_call", "proximo_find", "proximo_plan", "proximo_read"]
 MUTATE = {"plane": "pve", "method": "DELETE", "path": "/nodes/x/qemu/1", "confirm": True}
@@ -167,7 +167,7 @@ def _badge(env):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from proximo.core.perimeter.badge import mint_badge, public_jwk
+    from proximo.core.doors.badge import mint_badge, public_jwk
 
     pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
@@ -178,7 +178,7 @@ def _badge(env):
 
 
 def test_a_badge_is_verified_by_the_camera_and_its_rows_land_in_the_core_ledger(env, monkeypatch):
-    """Lens 2026-09-27 on the MCP-HTTP door: the shared perimeter's camera wrote `caller_arrived`
+    """The shared perimeter's camera wrote `caller_arrived`
     through the 0.44 server's ledger. This door hands the camera its own writer; the row lands
     in the core's chain and the refusal names the verified caller, not the name tag."""
     pins, badge = _badge(env)
@@ -194,7 +194,7 @@ def test_a_badge_is_verified_by_the_camera_and_its_rows_land_in_the_core_ledger(
 
 def test_an_unconfigured_plane_says_so_through_the_door(env):
     """The door's own `_execute` raises its sentence `from` the env RuntimeError; a caller must
-    read the sentence, not "RuntimeError" (lens 1)."""
+    read the sentence, not "RuntimeError"."""
     r = _client().post("/tools/proximo_read", json={"plane": "pve", "path": "/nodes"}, headers=BEARER)
     assert r.status_code == 502
     err = r.json()["error"]
@@ -204,7 +204,7 @@ def test_an_unconfigured_plane_says_so_through_the_door(env):
 
 def test_surfaces_set_for_the_044_face_refuse_this_door(env, monkeypatch, capsys):
     """The 0.44 faces scope their tools by PROXIMO_SURFACES; the core has no surfaces. A host that
-    set it is told, never silently served a set it did not ask for (lens 1, MAJOR)."""
+    set it is told, never silently served a set it did not ask for."""
     import uvicorn
     ran = []
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: ran.append(1))

@@ -1,7 +1,7 @@
 """`safe_text(paths=True)` over every path shape an error message can carry.
 
 THE RESIDUAL THIS CLOSES. The path rule matched a single-quoted POSIX path and a bare one of
-two or more segments, which is what the lens of 2026-10-09 named as its gap: a path holding a
+two or more segments, which is what a review of 2026-10-09 named as its gap: a path holding a
 space, a Windows path, and a `~` path went out whole. The probe that opened this lane found one
 more: `~john/.config/x` carried a USERNAME through, one of the four shapes this workspace
 redacts by name.
@@ -22,7 +22,7 @@ from pathlib import PureWindowsPath
 
 import pytest
 
-from proximo.core.secretfile import register_secret, safe_text
+from proximo.core.engine.secretfile import RECEIPT_TEXT, register_secret, safe_text
 
 MARK = "zq9x-marker"          # rides in every path below; it must never reach the output
 
@@ -44,7 +44,7 @@ def test_the_control_proves_pythons_own_message_carries_the_quoted_path():
     assert f"'/opt/my lab/{MARK}.key'" in str(_real_open_error(f"/opt/my lab/{MARK}.key"))
 
 
-# --- the shapes the lens named ----------------------------------------------------------------------
+# --- the shapes the review named ----------------------------------------------------------------------
 
 def test_a_double_quoted_path_with_a_space_goes_out_whole():
     out = safe_text(str(_real_open_error(f"/opt/john's lab/{MARK}.key")), paths=True)
@@ -120,10 +120,11 @@ def test_the_other_locators_and_secrets_are_still_taken():
 
 
 def test_the_bound_still_holds():
-    assert len(safe_text("x" * 5000 + " '/opt/a b/c'", paths=True)) <= 400
+    assert len(safe_text("x" * 5000 + " '/opt/a b/c'", paths=True, limit=RECEIPT_TEXT)) <= 400     # a receipt's copy
+    assert safe_text("x" * 5000 + " '/opt/a b/c'", paths=True) == "x" * 5000 + " <path>"        # an answer's: whole
 
 
-# --- the lens fold (2026-10-09, four MAJOR) -------------------------------------------------------
+# --- the review fold (2026-10-09, four MAJOR) -------------------------------------------------------
 # A path glued to a colon, a UNC or double-slash path, a bare spaced path whose filename carries no
 # slash, and a single-quoted path cut early by an apostrophe each left a locator standing.
 
@@ -163,13 +164,13 @@ def test_the_fold_takes_residue_and_filenames_but_not_punctuation_or_numbers(bod
 ])
 def test_a_percent_in_a_bare_segment_goes_out_whole(raw):
     """A URL-escaped segment (`%20`, the shape a path carries after one trip through a URL) cut
-    the bare rule at the `%` and the rest stood: `<path>%20b/c` (lens 2026-10-09, MINOR)."""
+    the bare rule at the `%` and the rest stood: `<path>%20b/c`."""
     out = safe_text(f"cannot read {raw} now", paths=True)
     assert MARK not in out and "%" not in out and out == "cannot read <path> now"
 
 
 @pytest.mark.parametrize("body", [
-    "load 80%/90%/95% of cpu",            # percentages between slashes are prose (lens 2026-10-16)
+    "load 80%/90%/95% of cpu",            # percentages between slashes are prose
     "a 3%/4 share",
 ])
 def test_a_bare_percent_is_not_an_escape_and_the_prose_stands(body):

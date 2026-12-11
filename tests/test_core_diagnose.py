@@ -27,9 +27,10 @@ import re
 
 import pytest
 
-from proximo.core import diagnose, engine, shell, spine, wire
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
+from proximo.core.engine import diagnose, engine, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import shell, wire
 from test_tiers_harvest import bj  # the records, built with their checks
 
 FX = json.loads((pathlib.Path(__file__).parent / "fixtures" / "diagnose-pve.json").read_text())
@@ -229,36 +230,36 @@ def test_failed_tasks_are_counted_by_the_vendors_exit_text_warnings_and_running_
     assert out["flags"] == ["1 failed task(s) among the 9 most recent"]
 
 
-def test_the_tasks_window_is_the_rows_the_door_returned_and_says_so_when_the_cap_cut_it(box, monkeypatch):
-    """A WINDOW IS NOT A HISTORY: 50 raw rows are over the door's cap and come back cut; the
-    count is over what was seen, and the section says asked/seen/truncated."""
+def test_the_tasks_window_is_every_row_asked_for_read_whole_under_a_set_cap(box, monkeypatch):
+    """50 raw task rows, over the cap an operator set, are read whole: the section counts all 50,
+    carries no window and no truncation, and no flag speaks of a cut."""
     monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1200")
     tasks = (FX["node_tasks"] * 3)[:50]
     _node_wire(monkeypatch, tasks=tasks)
     out = diagnose.run("pve", NODE, cfg=box)
     t = out["battery"]["tasks"]
-    assert t["truncated"] is True and t["total"] == 50 and 0 < t["seen"] < 50
+    assert "truncated" not in t and t["total"] == 50 and t["seen"] == 50
     assert t["asked"] == 50 and sum(t["by_outcome"].values()) == t["seen"]
     assert any("cut" in f or "seen" in f for f in out["flags"]) is False     # the cut is data, not a flag
-    assert out["battery"]["tasks"]["window"] == f"{t['seen']} of the {t['total']} most recent, cut by the door's cap"
+    assert "window" not in out["battery"]["tasks"]
 
 
-def test_the_failed_rows_are_bounded_and_the_count_survives_the_cut(box, monkeypatch):
-    """Forty failures whole (the cap raised so the read is not the thing cutting them): the
-    section carries ten rows and the count of forty; under the default cap the same forty come
-    back as the window the door returned, and the window says so."""
+def test_the_failed_rows_are_bounded_and_the_count_of_forty_is_whole_at_any_cap(box, monkeypatch):
+    """Forty failures: with the cap raised the section carries ten rows and the count of forty; under
+    the default cap the task list is still read whole, so all forty are seen and counted."""
     failed = [{**FX["task_failed"], "upid": FX["task_failed"]["upid"].replace("00019FCA", f"{i:08X}")}
               for i in range(40)]
     monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "40000")
     _node_wire(monkeypatch, tasks=failed)
     t = diagnose.run("pve", NODE, cfg=box)["battery"]["tasks"]
-    assert t["by_outcome"] == {"failed": 40} and len(t["failed"]) == diagnose.FAILED_ROWS and t["failed_total"] == 40
+    assert t["by_outcome"] == {"failed": 40} and t["failed_total"] == 40
+    assert [r["upid"] for r in t["failed"]] == [r["upid"] for r in failed]      # every failed row
     assert "truncated" not in t or t["truncated"] is False
     monkeypatch.delenv("PROXIMO_RAW_MAX_BYTES")
     _node_wire(monkeypatch, tasks=failed)
     t = diagnose.run("pve", NODE, cfg=box)["battery"]["tasks"]
-    assert t["truncated"] is True and t["seen"] == t["failed_total"] < 40 and t["total"] == 40
-    assert t["window"] == f"{t['seen']} of the 40 most recent, cut by the door's cap"
+    assert t["seen"] == 40 and t["failed_total"] == 40 and "truncated" not in t
+    assert [r["upid"] for r in t["failed"]] == [r["upid"] for r in failed]      # every failed row
 
 
 # --- the guest batteries ------------------------------------------------------------------------
@@ -268,8 +269,8 @@ def test_a_stopped_container_is_flagged_and_a_running_one_is_clean(box, monkeypa
     out = diagnose.run("pve", LXC, cfg=box)
     assert out["subject"] == "an LXC container" and out["flags"] == ["guest is stopped (not running)", *LANE_OFF]
     st = out["battery"]["status"]
-    assert set(st) == {"address", "status", "name", "cpu", "mem", "maxmem", "disk", "maxdisk", "uptime"}
-    assert st["name"] == "ct-example"
+    assert set(st) == {"address", "status", "name", "cpu", "mem", "maxmem", "disk", "maxdisk", "uptime", "data"}
+    assert st["name"] == "ct-example" and st["data"] == FX["lxc_stopped"]      # the vendor's record, whole
     assert out["shell"]["probes"] == ["failed_units", "disk", "recent_errors", "memory", "listening"]
     assert "container shell lane is off" in out["shell"]["skipped"]
     _wire(monkeypatch, {"/status/current": FX["lxc_running"]})
@@ -350,15 +351,15 @@ def test_every_probe_failing_is_every_section_an_error_and_every_flag_says_so(bo
     assert _rows()[-1]["outcome"] == "incomplete"
 
 
-def test_a_dict_probe_over_the_cap_is_a_section_that_says_so(box, monkeypatch):
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1152")          # the floor; the evaluation cap follows it
+def test_a_dict_probe_over_a_set_cap_is_read_whole_and_evaluated(box, monkeypatch):
+    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1152")          # the floor; the probe's read is whole under it
     _wire(monkeypatch, {"/status/current": {**FX["qemu_running"], "pad": "p" * 3000}})
     out = diagnose.run("pve", QEMU, cfg=box)
-    assert "cap" in out["battery"]["status"]["error"]["why"] and out["incomplete"] is True
+    assert "error" not in out["battery"]["status"]
 
 
 def test_the_diagnose_row_is_written_after_the_battery_never_an_ok_stamped_before(box, monkeypatch):
-    """0.44's own lens finding on pve_node_diagnose: the ledger must record the complete report."""
+    """0.44's own review finding on pve_node_diagnose: the ledger must record the complete report."""
     order = []
     real_exec, real_rec = engine.execute, engine._record
 
@@ -420,7 +421,7 @@ def _untrusted_status(monkeypatch):
 
 def test_an_untrusted_probe_keeps_its_label_in_the_composed_answer(box, monkeypatch):
     """THE CONTROL on the label: no API probe is untrusted (the shell batteries' are); one is planted so the path
-    that carries the label is driven, not assumed (B1's lens 8: a plan that dropped it handed a
+    that carries the label is driven, not assumed (a plan that dropped it handed a
     mail's subject to the model as a trusted fact)."""
     _untrusted_status(monkeypatch)
     _wire(monkeypatch, {"/status/current": FX["lxc_stopped"]})
@@ -496,19 +497,7 @@ def test_the_shell_door_takes_diagnose_as_a_flag_on_a_get(box, monkeypatch, caps
         assert cli.main(["pve", "GET", NODE, "--diagnose", *flag]) == cli.EXIT_USAGE, flag
 
 
-def test_a_node_diagnosis_fits_the_read_budget_of_the_4k_door(box, monkeypatch):
-    """The 4K gate's read budget is what a composed answer competes with: door + plan + one read
-    under 2,500 tokens, measured as bytes // 4 (tests/test_four_k_door.py). The node battery's API
-    half over the real fixture, every section whole, stays under the read's share. The HOST half is
-    measured with the lane OFF here on purpose: an empty fake host would pass this and measure
-    nothing, and a real host's journal and pveversion do not fit (the open residual: the composed
-    answer has no outer bound)."""
-    _node_wire(monkeypatch, host=False)
-    out = diagnose.run("pve", NODE, cfg=box)
-    assert len(json.dumps(out, default=str)) // 4 <= 900, len(json.dumps(out, default=str)) // 4
-
-
-# --- LENS 1 FOLD (sonnet, 2026-10-02, 2 BLOCKING + 2 NON-BLOCKING): each planted against the shipped bytes
+# --- the fold: each planted against the shipped bytes
 
 def test_b1_a_vendor_number_too_large_for_a_float_is_no_flag_not_an_aborted_battery(box, monkeypatch):
     """BLOCKING 1: `float(10**400)` raised OverflowError out of `_frac`, and a finite 1e308 fraction
@@ -516,7 +505,7 @@ def test_b1_a_vendor_number_too_large_for_a_float_is_no_flag_not_an_aborted_batt
     for mem in ({"used": 10**400, "total": 5}, {"used": 1, "total": 10**400}):
         _node_wire(monkeypatch, status={**FX["node_status"], "memory": mem})
         out = diagnose.run("pve", NODE, cfg=box)
-        # a number the arithmetic cannot form is a section the flags could not judge (lens 2), never silence
+        # a number the arithmetic cannot form is a section the flags could not judge, never silence
         assert out["flags"] == ["status flags not evaluated; diagnosis incomplete"] and out["incomplete"] is True
         assert "could not be evaluated" in out["battery"]["status"]["error"]["why"]
         assert out["battery"]["status"]["uptime"] == FX["node_status"]["uptime"]
@@ -600,8 +589,7 @@ def test_n1_rows_that_lack_every_named_field_are_read_again_raw_not_reported_as_
                {"storage": "nfs-b", "type": "nfs", "active": 0, "enabled": 1}]
     w = _node_wire(monkeypatch, storage=offline, tasks=[])
     out = diagnose.run("pve", NODE, cfg=box)
-    assert [c[1] for c in w.calls] == [f"{NODE}/status", f"{NODE}/storage", f"{NODE}/storage",
-                                       f"{NODE}/tasks", f"{NODE}/tasks"]
+    assert [c[1] for c in w.calls] == [f"{NODE}/status", f"{NODE}/storage", f"{NODE}/tasks"]   # one read a probe
     assert out["flags"] == ["storage nfs-a is inactive (offline); usage not evaluated",
                             "storage nfs-b is inactive (offline); usage not evaluated"]
     assert out["battery"]["storage"]["rows"] == [{"storage": "nfs-a", "type": "nfs", "active": 0, "enabled": 1},
@@ -609,7 +597,7 @@ def test_n1_rows_that_lack_every_named_field_are_read_again_raw_not_reported_as_
     t = out["battery"]["tasks"]
     assert t["seen"] == 0 and t["by_outcome"] == {} and t["failed"] == [] and "error" not in t
     assert out["incomplete"] is False
-    assert [r["action"] for r in _rows()] == ["core.execute"] * 12 + ["core.diagnose"]   # 5 API reads, 7 host
+    assert [r["action"] for r in _rows()] == ["core.execute"] * 10 + ["core.diagnose"]   # 3 API reads, 7 host
     running = [{k: v for k, v in FX["task_running"].items()} for _ in range(3)]
     _node_wire(monkeypatch, tasks=running)
     t = diagnose.run("pve", NODE, cfg=box)["battery"]["tasks"]
@@ -624,10 +612,10 @@ def test_n3_a_sentence_that_cannot_render_refuses_the_load(records, bad):
         records(**{"diagnose.toml": text})
 
 
-# --- LENS 2 FOLD (sonnet, 2026-10-02, 1 BLOCKING in the lens 1 fold) ---------------------------------
+# --- the second fold (2026-10-02) ---------------------------------------------------------------------
 
 def test_b1_rows_that_carry_none_of_the_batterys_fields_are_an_unevaluated_section_not_a_count(box, monkeypatch):
-    """BLOCKING (lens 2): the raw re-read projected a row with none of the named fields to `{}`,
+    """BLOCKING: the raw re-read projected a row with none of the named fields to `{}`,
     and two such rows read as a healthy "2 running". A shape the battery does not know is not a
     window to count."""
     _node_wire(monkeypatch, storage=[{"y": 2}], tasks=[{"x": 1}, {"z": 3}])
@@ -658,10 +646,10 @@ def test_n3_a_legal_numeric_format_spec_loads_and_an_attribute_on_a_word_does_no
     assert any(f["says"] == "node memory at {pct:d}%" for f in flags)
 
 
-# --- LENS 3 FOLD (sonnet, 2026-10-02, 1 BLOCKING, pre-existing from the build) -------------------------
+# --- the fold: -------------------------
 
 def test_b1_a_rows_probe_whose_body_is_not_a_list_is_an_unevaluated_section_not_an_empty_window(box, monkeypatch):
-    """BLOCKING (lens 3): a dict, a string or a number where the battery expects rows read as
+    """BLOCKING: a dict, a string or a number where the battery expects rows read as
     `seen 0`, no flags, incomplete false and a ledger row ok. The mirror of the record probes'
     guard: a body of the wrong shape is a section that says so."""
     for body, shape in (({"errors": "boom"}, "a record"), ("x", "a string"), (5, "a number"), (True, "a boolean"),
@@ -678,7 +666,7 @@ def test_b1_a_rows_probe_whose_body_is_not_a_list_is_an_unevaluated_section_not_
 
 
 def test_a_record_probe_answered_the_wrong_shape_says_which_shape(box, monkeypatch):
-    """Lens 4: the record guard said "answered a list" for a string too; the sentence names the shape."""
+    """The record guard said "answered a list" for a string too; the sentence names the shape."""
     for body, shape in (([1, 2], "a list"), ("x", "a string"), (7, "a number"), (None, "nothing")):
         _wire(monkeypatch, {"/status/current": body})
         out = diagnose.run("pve", LXC, cfg=box)
@@ -687,19 +675,8 @@ def test_a_record_probe_answered_the_wrong_shape_says_which_shape(box, monkeypat
         assert out["incomplete"] is True
 
 
-def test_a_diagnosis_echoes_its_called_path_at_what_it_costs(box, monkeypatch):
-    # lens 6: held by what it sends, not by a source grep
-    import json
-
-    from proximo.core import rawdoor
-    _node_wire(monkeypatch)
-    out = diagnose.run("pve", "/nodes/" + "😀" * 80, cfg=box)
-    sent = json.dumps(out["called_path"])[1:-1]
-    assert "sha256:" in sent and len(sent) <= 160 and rawdoor.estimate_tokens(sent) <= 150
-
-
 def test_a_rows_probe_answered_a_record_is_read_once(box, monkeypatch):
-    """Lens 1 on de72c12: fields= now projects ONE record too, so a rows probe answered a dict was
+    """Fields= now projects ONE record too, so a rows probe answered a dict was
     refused by the projection and read again raw: two vendor reads, two receipts, for one probe. The
     door's own reads for a verdict (`evaluating`) never project a record: one read, as before."""
     w = _wire(monkeypatch, {"/status": FX["node_status"], "/storage": {"errors": "boom"}, "/tasks": []})
@@ -826,28 +803,6 @@ def test_a_pbs_path_with_no_battery_names_the_subject_that_exists(box, monkeypat
         diagnose.run("pbs", "/admin/datastore/tank", cfg=_plane(box, "pbs"))
 
 
-def test_a_window_the_cap_cut_to_no_rows_at_all_is_not_a_clean_section(box, monkeypatch):
-    """Found on the home PBS, 2026-11-13: one row over the cap answered `0 of 1`, raised no flag and read ok
-    and complete. Nothing was judged, so the section says so and the diagnosis is incomplete. The row
-    here is a failed task whose exit text is a page long, at the head of the list."""
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1152")
-    _pbs_wire(monkeypatch, tasks=[{**_PBS_TASKS[0], "status": "unable to open chunk store: " + "x" * 9_000},
-                                  *_PBS_TASKS[1:]])
-    out = diagnose.run("pbs", "/nodes/localhost", cfg=_plane(box, "pbs"))
-    section = out["battery"]["tasks"]
-    assert "cut every row (0 of 6)" in section["error"]["why"] and "failed" not in section
-    assert out["incomplete"] is True and any("tasks" in f for f in out["flags"])
-    assert _rows()[-1]["detail"]["sections"]["tasks"] == "error"
-
-
-def test_a_window_the_cap_cut_but_left_rows_in_is_still_judged(box, monkeypatch):
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "1152")
-    _pbs_wire(monkeypatch, tasks=[{**t, "status": "boom"} for t in _PBS_TASKS * 9][:50])
-    out = diagnose.run("pbs", "/nodes/localhost", cfg=_plane(box, "pbs"))
-    tasks = out["battery"]["tasks"]
-    assert "error" not in tasks and 0 < tasks["returned"] < 50 and "failed task(s)" in " ".join(out["flags"])
-
-
 # --- PMG: the node's own reads, on what the box answers ----------------------------------------------
 # The shape the lab's PMG 9.1 answered on 2026-11-13 (values invented): the doc names `insync`, `time`,
 # `uptime` and the boot fields; the answer also carries cpu, loadavg (strings), memory, rootfs, swap.
@@ -892,7 +847,8 @@ def test_a_pmg_node_diagnosis_reads_status_and_tasks_and_is_receipted(box, monke
     assert w.calls[5][2] == {"limit": 50}
     assert out["plane"] == "pmg" and out["subject"] == "a PMG node"
     st = out["battery"]["status"]
-    assert set(st) == {"address", "uptime", "insync", "cpu", "loadavg", "memory", "rootfs"}   # never pmgversion, swap
+    assert set(st) == {"address", "uptime", "insync", "cpu", "loadavg", "memory", "rootfs", "data"}   # kept keys never
+    assert st["data"] == _PMG_STATUS                       # pmgversion, swap; beside them, the vendor's record whole
     assert out["battery"]["tasks"]["by_outcome"] == {"ok": 4}
     assert out["flags"] == [] and out["incomplete"] is False and "no shell lane" in out["shell"]["skipped"]
     every = ("status", "tasks", "services", "spam_rules", "virus_db", "mail_queue")
@@ -926,7 +882,7 @@ def test_failed_pmg_tasks_are_counted_by_the_vendors_exit_text(box, monkeypatch)
     assert out["flags"] == ["1 failed task(s) among the 4 most recent"]
 
 
-# --- the lens on 452dbbb, folded -----------------------------------------------------------------------
+# --- -----------------------------------------------------------------------
 
 def test_a_datastore_the_vendor_could_not_read_is_named_alone_or_beside_a_healthy_one(box, monkeypatch):
     """F1: a row with the vendor's `error` and no usage raised no flag and read complete."""
@@ -952,17 +908,18 @@ def test_the_vendors_own_unknown_task_state_is_not_a_failed_task(box, monkeypatc
     assert diagnose.task_outcome({"endtime": 1, "status": "unknown error"}) == "failed"       # only the word alone
 
 
-def test_a_store_list_the_cap_cut_partway_judges_what_it_read_and_says_incomplete(box, monkeypatch):
-    """F3: 46 of 80 stores read clean and complete; the last, at 99%, was never judged."""
-    stores = [{"store": f"s{i:02d}", "total": 1_000, "used": 950 if i == 0 else 100, "avail": 50,
+def test_a_store_list_of_80_is_judged_whole_and_the_diagnosis_is_complete(box, monkeypatch):
+    """F3: 80 stores, read whole: the full store, the LAST row, is flagged, no flag says part of the list was
+    judged, the diagnosis is complete and the section's receipt says ok."""
+    stores = [{"store": f"s{i:02d}", "total": 1_000, "used": 950 if i == 79 else 100, "avail": 50,
                "mount-status": "nonremovable"} for i in range(80)]
     _pbs_wire(monkeypatch, stores=stores)
     out = diagnose.run("pbs", "/nodes/localhost", cfg=_plane(box, "pbs"))
     section = out["battery"]["datastores"]
-    assert 0 < len(section["rows"]) < 80 and "rows, cut by the door's cap" in section["window"]
-    assert out["incomplete"] is True and "datastore s00 at 95%" in out["flags"]
-    assert any(f.startswith("datastores: ") and "of 80 rows judged" in f for f in out["flags"])
-    assert _rows()[-1]["detail"]["sections"]["datastores"] == "cut"
+    assert "window" not in section
+    assert out["incomplete"] is False and "datastore s79 at 95%" in out["flags"]
+    assert not any(f.startswith("datastores: ") and "of 80 rows judged" in f for f in out["flags"])
+    assert _rows()[-1]["detail"]["sections"]["datastores"] == "ok"
 
 
 def test_the_pdm_battery_is_held_to_its_window_its_fields_and_its_thresholds(box, monkeypatch):
@@ -972,7 +929,7 @@ def test_the_pdm_battery_is_held_to_its_window_its_fields_and_its_thresholds(box
                             "/nodes/localhost/tasks": _PBS_TASKS})
     out = diagnose.run("pdm", "/nodes/localhost", cfg=_plane(box, "pdm"))
     assert w.calls[1][2] == {"limit": 50}
-    assert set(out["battery"]["status"]) == {"address", "uptime", "cpu", "loadavg", "memory", "root"}
+    assert set(out["battery"]["status"]) == {"address", "uptime", "cpu", "loadavg", "memory", "root", "data"}
     assert out["flags"] == [] and "no shell lane" in out["shell"]["skipped"]             # exactly 90% is not past it
     _wire(monkeypatch, {"/nodes/localhost/status": {**_PBS_STATUS, "memory": {"total": 100, "used": 91},
                                                     "root": {"total": 100, "used": 91}},
@@ -1056,7 +1013,7 @@ def test_an_is_flag_takes_exactly_one_of_expect_and_never(flag):
         diagnose._check_flag(flag, "pbs:GET /x", "p")
 
 
-# --- the lens on 1e3013f, folded -------------------------------------------------------------------------
+# --- -------------------------------------------------------------------------
 
 def test_the_mail_queue_section_is_untrusted_because_its_domains_are_whoever_was_written_to(box, monkeypatch):
     """F1: the queue by recipient domain rode into every PMG diagnosis with no label."""
@@ -1067,8 +1024,9 @@ def test_the_mail_queue_section_is_untrusted_because_its_domains_are_whoever_was
     assert "untrusted" not in out["battery"]["services"]
 
 
-def test_an_evidence_list_the_cap_cut_partway_is_a_window_not_an_incomplete_diagnosis(box, monkeypatch):
-    """F2: nothing in the mail queue is judged, so a long one said "rows judged" and read incomplete."""
+def test_a_long_evidence_list_is_read_whole_with_no_window_and_no_flag(box, monkeypatch):
+    """F2: nothing in the mail queue is judged; a 401-row queue is read whole, raises no flag, and the
+    diagnosis is complete."""
     queue = [{"domain": "TOTAL", "total": "400"}, *({"domain": f"recipient-domain-{i:04d}.example", "total": "2"}
                                                     for i in range(400))]
     _wire(monkeypatch, {"/nodes/mx1/status": _PMG_STATUS, "/nodes/mx1/services": _PMG_SERVICES,
@@ -1076,28 +1034,7 @@ def test_an_evidence_list_the_cap_cut_partway_is_a_window_not_an_incomplete_diag
                         "/nodes/mx1/postfix/qshape": queue, "/nodes/mx1/tasks": _PMG_TASKS})
     out = diagnose.run("pmg", "/nodes/mx1", cfg=_plane(box, "pmg"))
     assert out["flags"] == [] and out["incomplete"] is False
-    assert "rows, cut by the door's cap" in out["battery"]["mail_queue"]["window"]
-
-
-def test_a_refused_projection_asks_once_more_for_what_the_rows_carry_and_never_reads_the_raw_row(box, monkeypatch):
-    """F3: the raw re-read was capped before it was projected. Thirty stores never collected, the last
-    with bad chunks: twenty were read and the bad one was never named."""
-    never = [{"store": f"s{i:02d}", "disk-bytes": 0, "disk-chunks": 0, "index-data-bytes": 0, "index-file-count": 0,
-              "pending-bytes": 0, "pending-chunks": 0, "removed-bad": 0, "removed-bytes": 0, "removed-chunks": 0,
-              "still-bad": 7 if i == 29 else 0, "cache-stats": {"hits": 3_957_016, "misses": 313_598}}
-             for i in range(30)]
-    w = _pbs_wire(monkeypatch, gc=never)
-    out = diagnose.run("pbs", "/nodes/localhost", cfg=_plane(box, "pbs"))
-    assert out["flags"] == ["datastore s29: 7 bad chunk(s) still referenced after garbage collection"]
-    assert out["incomplete"] is False and _rows()[-1]["detail"]["sections"]["gc"] == "ok"   # all 30 were judged
-    assert [c[1] for c in w.calls].count("/admin/gc") == 2                      # refused once, asked once more
-    # every store unreadable, each with its month of history: named, not "read failed"
-    dead = [{"store": "tank", "mount-status": "nonremovable", "error": "x", "history": [0.123456789] * 900},
-            {"store": "away", "mount-status": "notmounted", "error": "x", "history": [0.123456789] * 900}]
-    _pbs_wire(monkeypatch, stores=dead)
-    out = diagnose.run("pbs", "/nodes/localhost", cfg=_plane(box, "pbs"))
-    assert out["flags"] == ["datastore tank is without usage figures; not evaluated",
-                            "datastore away is without usage figures; not evaluated"]
+    assert "window" not in out["battery"]["mail_queue"]
 
 
 def test_the_pmg_battery_is_held_to_its_thresholds_and_its_fields(box, monkeypatch):
@@ -1131,10 +1068,3 @@ def test_an_absent_sentence_reads_the_fraction_field_too():
     assert diagnose._flags(probe, [{"s": "a"}]) == ["s a absent"]
     assert diagnose._flags(probe, [{"s": "a", "frac": 0.5}]) == []
     assert diagnose._flags(probe, [{"s": "a", "frac": 0.95}]) == ["s a at 95%"]
-
-
-def test_seven_of_the_same_new_flag_read_as_one_grammatical_line(box, monkeypatch):
-    failed = [{"service": f"svc{i}", "state": "failed", "unit-state": "enabled"} for i in range(7)]
-    _pbs_wire(monkeypatch, services=failed)
-    [line] = diagnose.run("pbs", "/nodes/localhost", cfg=_plane(box, "pbs"))["flags"]
-    assert line.startswith("7 services are in the failed state: svc0, svc1, svc2 and 4 more")

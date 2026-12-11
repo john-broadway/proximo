@@ -22,11 +22,11 @@ README and becomes a property the test suite checks.
 Exit codes are the contract for scripts: 0 executed and ended in success, 2 refused by the spine,
 3 the caller's own mistake (bad syntax, unconfigured estate, a mutation given neither --confirm nor
 --plan: its plan is printed and stderr says it did not run), 4 the vendor refused or could not be
-reached (a request that was sent and got no answer is 4 too, and may have run), 5 it ran and
+reached (a read that was sent and got no answer is 4 too), 5 it ran and
 failed (a task that did not end in success, a guest or container command
-that exited non-zero or was killed), 6 not known to have finished (the wait ran out, the status could not be
-read after the call, or the exit carries no result). `--wait 0` on a task or a guest-agent exec
-submits only and exits 0. A task
+that exited non-zero or was killed), 6 not known to have finished (a mutation sent with no status back, the
+wait ran out, the status could not be read after the call, or the exit carries no result). `--wait 0` on a
+task or a guest-agent exec submits only and exits 0. A task
 that ends `WARNINGS: n` is a success. A read exits 0 whatever it found, but for a task-status
 read with `--wait`, which exits by the task's own end.
 Anything else is a bug in Proximo and prints a traceback on purpose: a crash must not be
@@ -43,10 +43,14 @@ from typing import Any
 
 import httpx
 
-from proximo.core import diagnose, doctor, engine, envfile, rawdoor, reach, registry, shell, undo
 from proximo.core.doors import BANNER
-from proximo.core.errors import ProximoError
-from proximo.core.secretfile import safe_exception_text, safe_text
+from proximo.core.doors.sealed import SealedParser as _Parser
+from proximo.core.doors.sealed import say as _say
+from proximo.core.engine import diagnose, doctor, engine, envfile, rawdoor, reach, registry, undo, unwritable
+from proximo.core.engine.errors import ProximoError
+from proximo.core.engine.secretfile import RECEIPT_TEXT, safe_exception_text, safe_text
+from proximo.core.engine.words import knobs_said
+from proximo.core.vendor import shell, wire
 
 EXIT_OK, EXIT_REFUSED, EXIT_USAGE, EXIT_VENDOR = 0, 2, 3, 4
 #: THE CALL WENT THROUGH AND THE WORK DID NOT (kevwillow's no-skill round, #142 items 2 to 4; John's
@@ -54,11 +58,55 @@ EXIT_OK, EXIT_REFUSED, EXIT_USAGE, EXIT_VENDOR = 0, 2, 3, 4
 #: command that exited non-zero or was killed). 6: not known to have finished (the wait ran out, the
 #: status could not be read, or the exit carries no result). Until then all of these exited 0, and a
 #: cron job read a failed snapshot, a backup still running and `false` in a guest as success. 4 stays
-#: what it was: the vendor refused the call, or the request failed on the wire. That still holds a
-#: mutation that was SENT and got no answer, which may have run; a lane command whose ssh timed out is
-#: still 2. Telling "sent, outcome unknown" from "never sent" belongs to the wire, per request, and is
-#: not decided at this door (John's ruling 2026-11-27, after three reviews of doing it here).
+#: what it was: the vendor refused the call, or the request failed on the wire. Telling "sent, outcome
+#: unknown" from "never sent" belongs to the wire, per request, and is not decided at this door (John's
+#: ruling 2026-11-27, after three reviews of doing it here). The wire now tells them apart: a mutation
+#: that was SENT and got no status back is 6 (`unwritable.unknown`), a read sent and not answered is 4,
+#: and a lane command whose ssh timed out is still 2.
 EXIT_FAILED, EXIT_UNFINISHED = 5, 6
+
+
+def _unencodable(e: UnicodeEncodeError) -> int:
+    """A caller's text the shell could not encode as UTF-8 (a lone surrogate: a byte of argv that is not UTF-8).
+    One sentence, the one `_run` has always said for it, through the seal; `str(e)` names one character as its
+    escape and its place, never the text. A file path is not text and never comes here."""
+    _say(f"usage: {e}")
+    return EXIT_USAGE
+
+
+def _unconfigured(e: RuntimeError) -> int:
+    """An unconfigured estate (a plain RuntimeError: the env or a credential file). Not a governance refusal and
+    not the caller's syntax error: it raised as an uncaught traceback with exit 1, which is in no contract at all.
+    A subclass (a RecursionError) is Proximo failing inside, never configuration: it was said as "unconfigured"
+    (exit 3), which told the caller to fix a setting that was not wrong. Whether a change went out is unknown here
+    (6), and the ledger knows."""
+    if type(e) is not RuntimeError:
+        _say(f"proximo-core: failed inside Proximo ({type(e).__name__}); whether a change reached the vendor is in "
+             "the ledger: read audit_entries before sending it again")
+        return EXIT_UNFINISHED
+    _say(f"unconfigured: {e}")
+    return EXIT_USAGE
+
+
+def _answer(out: Any) -> None:
+    """Print an answer. When no door can write it whole (`unwritable`), its sentence is said instead: for a call
+    that ran, on stderr, with `unwritable.CODE` and its facts as one line of JSON on stdout, and the exit code is
+    still the call's own (5 would say it failed, 6 that its end was not seen); for anything else it is a refusal
+    (2)."""
+    said = unwritable.why(out, frames=False)
+    if not said:
+        try:
+            text = json.dumps(out, separators=(",", ":"), sort_keys=True, default=str)
+        except Exception as exc:   # whatever writing it raises: said as the answer that could not be written
+            said = unwritable.failed(out, exc)
+        else:
+            print(text)
+            return
+    if said.shape is None:
+        raise said
+    _say(f"proximo-core: {said}")
+    # what a script reads on stdout in place of the answer: `code` and the facts, one line of JSON
+    print(json.dumps({"code": unwritable.code_of(said.shape), **said.shape}, separators=(",", ":"), sort_keys=True))
 
 
 def exit_of(out: Any, wait: int | None, *, command: bool = False) -> int:
@@ -154,20 +202,20 @@ def audit_main(argv: list[str]) -> int:
     from proximo.core.doors import mcp as tools  # noqa: PLC0415 -- only this verb reads the ledger's tools
     parsed = _audit_args(argv)
     if parsed is None:
-        print(_AUDIT_USAGE, file=sys.stderr)
+        _say(_AUDIT_USAGE)
         return EXIT_USAGE
     verb, kw = parsed
     try:
         out = tools.audit_verify(**kw) if verb == "verify" else tools.audit_entries(**kw)
     except ProximoError as exc:
-        print(f"proximo-core: {exc}", file=sys.stderr)
+        _say(f"proximo-core: {exc}")
         return EXIT_USAGE
     except (OSError, ValueError) as exc:           # a ledger that is not text raises a ValueError
         why = f"the ledger could not be read ({type(exc).__name__}); a chain that cannot be read does not hold"
         if verb == "verify":
             print(json.dumps({"ok": False, "reason": why}, separators=(",", ":"), sort_keys=True))
         else:
-            print(f"proximo-core: {why}", file=sys.stderr)
+            _say(f"proximo-core: {why}")
         return EXIT_REFUSED
     print(json.dumps(out, separators=(",", ":"), sort_keys=True, default=str))
     return EXIT_OK if verb == "entries" or out.get("ok") is True else EXIT_REFUSED
@@ -177,8 +225,7 @@ def _not_run() -> int:
     """A mutation given neither --plan nor --confirm: its plan was printed and nothing ran. Exit 3, the
     caller's, and a line on stderr: a script written when a bare mutation ran must not read "exit 0" and
     believe its backup, its restart or its delete happened. `--plan` asks for the plan and exits 0."""
-    print("proximo-core: planned, not run: a mutation runs with --confirm (--plan prints the plan and exits 0)",
-          file=sys.stderr)
+    _say("proximo-core: planned, not run: a mutation runs with --confirm (--plan prints the plan and exits 0)")
     return EXIT_USAGE
 
 
@@ -191,7 +238,7 @@ def parse_args(pairs: list[str]) -> dict[str, str]:
             # ValueError, NOT ProximoError: this is the caller's syntax, not the spine's
             # verdict. Raising a refusal here made a typo exit 2 and read as "governance said
             # no", which is the one thing a calling script must be able to tell apart.
-            raise ValueError(f"argument {pair!r} is not k=v")
+            raise ValueError(f"argument {rawdoor.said(pair)} is not k=v")
         out[key] = value
     return out
 
@@ -199,16 +246,16 @@ def parse_args(pairs: list[str]) -> dict[str, str]:
 def mint_main(argv: list[str]) -> int:
     """`proximo-core mint <plane> [--write --scope PATH] [--expire 8h]`: print the vendor's own
     commands for a credential. Calls nothing, reads no secret, writes nothing."""
-    from proximo.core import mint  # noqa: PLC0415 -- only this verb needs it
+    from proximo.core.vendor import mint  # noqa: PLC0415 -- only this verb needs it
 
-    ap = argparse.ArgumentParser(prog="proximo-core mint", description=(mint.__doc__ or "").split("\n")[0])
+    ap = _Parser(prog="proximo-core mint", description=(mint.__doc__ or "").split("\n")[0])
     ap.add_argument("product", choices=mint.PRODUCTS)
     mint.add_mint_options(ap)
-    ns = ap.parse_args(argv)
+    ns = ap.parse(argv)
     try:
         recipe = mint.recipe_from_args(ns)
     except ValueError as exc:
-        print(f"proximo-core mint: {exc}", file=sys.stderr)
+        _say(f"proximo-core mint: {exc}")
         return EXIT_USAGE
     print(json.dumps(recipe, indent=2) if ns.json else mint.render_text(recipe), end="" if not ns.json else "\n")
     return EXIT_OK
@@ -220,28 +267,28 @@ def words_main(argv: list[str]) -> int:
     for want of a bearer. They read the file or folder now, write no ledger row and no file. Exit 0
     shown; 3 the caller's (the variable unset, an unknown name, a bad argument); 2 set and refused,
     the refusal on stderr."""
-    from proximo.core import instructions, runbooks  # noqa: PLC0415 -- only these verbs read the words
+    from proximo.core.engine import instructions, runbooks  # noqa: PLC0415 -- only these verbs read the words
     try:
         if argv == ["instructions"]:
             text = instructions.load()
             if text is None:
-                print(f"proximo-core: {instructions.ENV} is not set", file=sys.stderr)
+                _say(f"proximo-core: {instructions.ENV} is not set")
                 return EXIT_USAGE
             sys.stdout.write(text)
             return EXIT_OK
         if argv not in (["runbook", "list"], ["runbook", "show", *argv[2:3]]) or argv == ["runbook", "show"]:
-            print("usage: proximo-core instructions | runbook list | runbook show <name>", file=sys.stderr)
+            _say("usage: proximo-core instructions | runbook list | runbook show <name>")
             return EXIT_USAGE
         folder = runbooks.load()
         if folder is None:
-            print(f"proximo-core: {runbooks.ENV} is not set", file=sys.stderr)
+            _say(f"proximo-core: {runbooks.ENV} is not set")
             return EXIT_USAGE
     except ProximoError as exc:
-        print(f"proximo-core: {exc}", file=sys.stderr)
+        _say(f"proximo-core: {exc}")
         return EXIT_REFUSED
     if argv[1] == "list":
         for line in runbooks.said(folder):
-            print(f"proximo-core: {line}", file=sys.stderr)
+            _say(f"proximo-core: {line}")
         for book in folder.served:
             print(f"{book.name}\t{book.plane}\t{book.title}")
         # A FILE THAT IS SET AND REFUSED IS EXIT 2 HERE TOO, as `show` and SETUP say (#142 item 30): a
@@ -254,9 +301,9 @@ def words_main(argv: list[str]) -> int:
             return EXIT_OK
     for refusal in folder.refused:
         if refusal.name == name:
-            print(f"proximo-core: an operator runbook is not served: {name}: {refusal.reason}", file=sys.stderr)
+            _say(f"proximo-core: an operator runbook is not served: {name}: {refusal.reason}")
             return EXIT_REFUSED
-    print("proximo-core: no operator runbook has that name (`proximo-core runbook list` names them)", file=sys.stderr)
+    _say("proximo-core: no operator runbook has that name (`proximo-core runbook list` names them)")
     return EXIT_USAGE
 
 
@@ -274,10 +321,10 @@ def doctor_main(argv: list[str]) -> int:
         elif arg == "--deny" and rest:
             deny.append(rest.pop(0))
         else:
-            print("usage: doctor takes no arguments but --receipt [--deny NAME]...", file=sys.stderr)
+            _say("usage: doctor takes no arguments but --receipt [--deny NAME]...")
             return EXIT_USAGE
     if deny and not receipt_out:
-        print("usage: --deny belongs to --receipt", file=sys.stderr)
+        _say("usage: --deny belongs to --receipt")
         return EXIT_USAGE
     report = doctor.run()
     code = report.pop("exit")
@@ -285,7 +332,7 @@ def doctor_main(argv: list[str]) -> int:
         from datetime import UTC, datetime  # noqa: PLC0415 -- the clock is the door's; the receipt takes it in
 
         from proximo import __version__  # noqa: PLC0415
-        from proximo.core import receipt  # noqa: PLC0415
+        from proximo.core.engine import receipt  # noqa: PLC0415
 
         print(receipt.render(report, version=__version__, deny=receipt.compile_denylist(deny),
                              generated_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")), end="")
@@ -298,15 +345,15 @@ def badge_main(argv: list[str]) -> int:
     """`proximo-core badge mint --key KEY.pem --sub NAME [--exp 90d] [--jwk-out PATH]` mints a caller
     badge (a compact ES256 JWS) and writes the public JWK to pin beside the key; `badge inspect
     BADGE` decodes one without verifying it. The camera at every network door reads the badge
-    (`core.perimeter.badge`); this is where it is minted. Moved here from the 0.44 `proximo badge`
+    (`core.doors.badge`); this is where it is minted. Moved here from the 0.44 `proximo badge`
     at the default-command swap, same flags, same refusals."""
     import os  # noqa: PLC0415
     import time  # noqa: PLC0415
 
-    from proximo.core.perimeter.badge import _b64url_dec, mint_badge, public_jwk  # noqa: PLC0415
-    from proximo.core.secretfile import refuse_exposed_secret, register_secret  # noqa: PLC0415
+    from proximo.core.doors.badge import _b64url_dec, mint_badge, public_jwk  # noqa: PLC0415
+    from proximo.core.engine.secretfile import refuse_exposed_secret, register_secret  # noqa: PLC0415
 
-    ap = argparse.ArgumentParser(prog="proximo-core badge")
+    ap = _Parser(prog="proximo-core badge")
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("mint")
     m.add_argument("--key", required=True, help="EC P-256 private key PEM (caller keeps this)")
@@ -314,7 +361,7 @@ def badge_main(argv: list[str]) -> int:
     m.add_argument("--exp", default=None, help="optional lifetime, e.g. 90d / 12h / 30m (default 30d)")
     m.add_argument("--jwk-out", default=None, help="where to write the public .jwk to pin (default: beside the key)")
     sub.add_parser("inspect").add_argument("badge")
-    ns = ap.parse_args(argv)
+    ns = ap.parse(argv)
     try:
         if ns.cmd == "inspect":
             h_b64, p_b64, _ = ns.badge.strip().split(".")
@@ -350,13 +397,12 @@ def badge_main(argv: list[str]) -> int:
             json.dump(jwk, f, indent=2)
         print(mint_badge(pem, ns.sub, exp=exp))
         if exp is None:
-            print("no --exp given: the badge expires after the default 30d (never minted without an expiry); "
-                  "pass --exp <int><s|m|h|d> to change the lifetime.", file=sys.stderr)
-        print(f"pinned public key written to {out}; copy it into the operator's PROXIMO_CALLER_KEYS_DIR",
-              file=sys.stderr)
+            _say("no --exp given: the badge expires after the default 30d (never minted without an expiry); "
+                 "pass --exp <int><s|m|h|d> to change the lifetime.")
+        _say(f"pinned public key written to {out}; copy it into the operator's PROXIMO_CALLER_KEYS_DIR")
         return EXIT_OK
     except Exception as e:  # noqa: BLE001 -- the verb's contract: one prefixed line, rc 3, never a traceback
-        print(f"proximo-core badge: {safe_text(str(e)) or type(e).__name__}", file=sys.stderr)
+        _say(f"proximo-core badge: {safe_text(str(e)) or type(e).__name__}")
         return EXIT_USAGE
 
 
@@ -370,7 +416,7 @@ def _install_atomic(src: str, dst: str) -> None:
     try:
         os.replace(tmp, dst)
     except BaseException:
-        _discard(tmp)       # lens 3 on e17e8b6: the rename sat outside the cleanup and left the bytes
+        _discard(tmp)       # the rename sat outside the cleanup and left the bytes
         raise
 
 
@@ -383,7 +429,7 @@ def _stage(data: bytes, dst: str) -> str:
     if not os.path.isdir(directory):
         # A fresh state dir has no served/ yet (alexdelprete, #114: ENOENT on served/.tok.<rand>). The token's
         # own directory is made, private; a missing grandparent is the operator's path to fix, not ours to build.
-        # Two arms racing: the loser finds the directory the winner made and carries on (lens 3).
+        # Two arms racing: the loser finds the directory the winner made and carries on.
         try:
             os.mkdir(directory, 0o700)
         except FileExistsError:
@@ -408,7 +454,7 @@ def _discard(tmp: str) -> None:
 
 
 def _source(env: str, what: str) -> str:
-    from proximo.core.secretfile import refuse_exposed_secret  # noqa: PLC0415
+    from proximo.core.engine.secretfile import refuse_exposed_secret  # noqa: PLC0415
     path = os.environ.get(env, "").strip()
     if not path:
         raise ValueError(f"{env} is unset: there is no {what} to install from")
@@ -431,23 +477,23 @@ def arm_main(verb: str, argv: list[str]) -> int:
     login the vendor refuses (rc 2, nothing written, a refused row)."""
     import json as _json  # noqa: PLC0415
 
-    from proximo.core import wire  # noqa: PLC0415
-    from proximo.core.arm import TICKET_LIFETIME, served_credential  # noqa: PLC0415
     from proximo.core.doors.network import recorder  # noqa: PLC0415
+    from proximo.core.vendor import wire  # noqa: PLC0415
+    from proximo.core.vendor.arm import TICKET_LIFETIME, served_credential  # noqa: PLC0415
 
-    ap = argparse.ArgumentParser(prog=f"proximo-core {verb}")
+    ap = _Parser(prog=f"proximo-core {verb}")
     ap.add_argument("--json", action="store_true", help="emit the result as JSON")
     ap.add_argument("--plane", default="pve", choices=("pve", "pbs", "pdm"), help="which box (default pve)")
     ap.add_argument("--serve", default=None, help="the served credential path (default: the plane's own)")
     if verb == "arm":
         ap.add_argument("--user", default=None, help="who logs in (default: the served token's own user)")
         ap.add_argument("--target", default=None, help="a registered target's name: its box, its file, its user")
-    ns = ap.parse_args(argv)
+    ns = ap.parse(argv)
     token_var = "PROXIMO_TOKEN_PATH" if ns.plane == "pve" else f"PROXIMO_{ns.plane.upper()}_TOKEN_PATH"
     ro_var, arm_var = wire._pair_var(ns.plane, "READONLY_SOURCE"), wire._pair_var(ns.plane, "ARM_SOURCE")
     try:
         if verb == "arm" and ns.target:
-            from proximo.core import registry  # noqa: PLC0415
+            from proximo.core.engine import registry  # noqa: PLC0415
             registered = registry.plane(ns.plane, ns.target)
             if registered is None:
                 raise ValueError("--target names a registered target")
@@ -476,7 +522,7 @@ def arm_main(verb: str, argv: list[str]) -> int:
                                      "credential. Nothing was changed.")
             _install_atomic(src, target)
     except (OSError, ValueError, RuntimeError, ProximoError) as e:   # RuntimeError: an exposed source
-        print(f"proximo-core {verb}: {safe_text(str(e))}", file=sys.stderr)
+        _say(f"proximo-core {verb}: {safe_text(str(e))}")
         return EXIT_USAGE
     record = recorder("proximo-core")
     if verb != "arm":
@@ -500,20 +546,20 @@ def _arm_with_a_ticket(ns: argparse.Namespace, target: str, served_credential: A
 
     import httpx  # noqa: PLC0415
 
-    from proximo.core import wire  # noqa: PLC0415
-    from proximo.core.arm import credential_from_bytes  # noqa: PLC0415
-    from proximo.core.spine import wire_error  # noqa: PLC0415
+    from proximo.core.engine.spine import wire_error  # noqa: PLC0415
+    from proximo.core.vendor import wire  # noqa: PLC0415
+    from proximo.core.vendor.arm import credential_from_bytes  # noqa: PLC0415
     if not sys.stdin.isatty():
-        print("proximo-core arm: run this from a terminal of your own: the password is typed at a silent prompt "
-              "there and nowhere else (an agent's shell passthrough has no terminal and would keep it in its "
-              "transcript). Nothing was changed.", file=sys.stderr)
+        _say("proximo-core arm: run this from a terminal of your own: the password is typed at a silent prompt "
+             "there and nowhere else (an agent's shell passthrough has no terminal and would keep it in its "
+             "transcript). Nothing was changed.")
         return EXIT_USAGE
     plane = getattr(ns, "registered", None)
     if plane is None:
         try:
             plane = wire.Plane.from_env(ns.plane)
         except RuntimeError as e:
-            print(f"proximo-core arm: the {ns.plane} plane is not usable here: {safe_text(str(e))}", file=sys.stderr)
+            _say(f"proximo-core arm: the {ns.plane} plane is not usable here: {safe_text(str(e))}")
             return EXIT_USAGE
     user = ns.user
     for path in ([target, plane.token_path or ""] if not user else []):
@@ -528,10 +574,9 @@ def _arm_with_a_ticket(ns: argparse.Namespace, target: str, served_credential: A
         if user:
             break
     if not user or "@" not in user or "!" in user or not user.isprintable():
-        print("proximo-core arm: say who logs in with --user user@realm (the served file names no user)",
-              file=sys.stderr)
+        _say("proximo-core arm: say who logs in with --user user@realm (the served file names no user)")
         return EXIT_USAGE
-    print(f"logging in as {safe_text(user)} ({ns.plane})", file=sys.stderr)
+    _say(f"logging in as {safe_text(user)} ({ns.plane})")
     try:
         try:
             out = wire.ticket_login(plane, user, _prompt_secret("password: "))
@@ -539,10 +584,10 @@ def _arm_with_a_ticket(ns: argparse.Namespace, target: str, served_credential: A
                 out = wire.ticket_login(plane, user, _prompt_secret("second factor: "),
                                         tfa_challenge=out["tfa_challenge"])
         except (EOFError, KeyboardInterrupt):
-            print("proximo-core arm: no password given. Nothing was changed.", file=sys.stderr)
+            _say("proximo-core arm: no password given. Nothing was changed.")
             return EXIT_USAGE
         # THE VENDOR'S ANSWER IS READ BEFORE IT IS SERVED: what the one reader cannot read is never written
-        # (lens 3: a ticket the reader rejected clobbered the served file and died uncaught).
+        # (a ticket the reader rejected clobbered the served file and died uncaught).
         data = _json.dumps({"ticket": out["ticket"], "csrf": out["csrf"], "box": plane.base_url}).encode("utf-8")
         kind, cred = credential_from_bytes(data)
         if kind != "ticket" or not isinstance(cred, dict):
@@ -554,12 +599,12 @@ def _arm_with_a_ticket(ns: argparse.Namespace, target: str, served_credential: A
         record("core.arm", target="ticket", outcome="refused", detail={"armed": False, "user": user, "status": status})
         if ns.json:
             print(_json.dumps({"armed": False, "target": target, "status": status, "why": why}, indent=2))
-        print(f"proximo-core arm: NOT ARMED: {why}. Nothing was changed.", file=sys.stderr)
+        _say(f"proximo-core arm: NOT ARMED: {why}. Nothing was changed.")
         return EXIT_REFUSED
     except (httpx.TransportError, ProximoError) as exc:
         record("core.arm", target="ticket", outcome="refused", detail={"armed": False, "user": user,
-                                                                       "why": safe_text(str(exc))})
-        print(f"proximo-core arm: NOT ARMED: {safe_text(str(exc))}. Nothing was changed.", file=sys.stderr)
+                                                                       "why": safe_text(str(exc), limit=RECEIPT_TEXT)})
+        _say(f"proximo-core arm: NOT ARMED: {safe_text(str(exc))}. Nothing was changed.")
         return EXIT_REFUSED
     try:
         staged = _stage(data, target)
@@ -569,7 +614,7 @@ def _arm_with_a_ticket(ns: argparse.Namespace, target: str, served_credential: A
             _discard(staged)
             raise
     except OSError as e:
-        print(f"proximo-core arm: the ticket could not be served: {safe_text(str(e))}", file=sys.stderr)
+        _say(f"proximo-core arm: the ticket could not be served: {safe_text(str(e))}")
         return EXIT_USAGE
     until = datetime.fromtimestamp(cred["issued"] + lifetime, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     record("core.arm", target="ticket", detail={"armed": True, "plane": ns.plane, "user": user, "box": plane.base_url,
@@ -593,10 +638,11 @@ def memory_main(verb: str, argv: list[str]) -> int:
     shape for, uses on a plane that relates nothing)."""
     import sqlite3  # noqa: PLC0415
 
-    from proximo.core import memory, store, wire  # noqa: PLC0415 -- only these verbs need them
-    from proximo.core.ledger import LedgerConfig  # noqa: PLC0415
+    from proximo.core.engine import memory, store  # noqa: PLC0415 -- only these verbs need them
+    from proximo.core.engine.ledger import LedgerConfig  # noqa: PLC0415
+    from proximo.core.vendor import wire  # noqa: PLC0415 -- only these verbs need them
 
-    ap = argparse.ArgumentParser(prog=f"proximo-core {verb}", description=(memory_main.__doc__ or "").split("\n")[0])
+    ap = _Parser(prog=f"proximo-core {verb}", description=(memory_main.__doc__ or "").split("\n")[0])
     if verb == "where":
         ap.add_argument("words", nargs="+", help=(
             "the vendor's id or exact name, alone or after one of that plane's own type words "
@@ -608,13 +654,13 @@ def memory_main(verb: str, argv: list[str]) -> int:
     ap.add_argument("--plane", default="pve", help="pve, pbs, pmg or pdm (default pve)")
     ap.add_argument("--target", default=None, help="a box the PROXIMO_TARGETS registry names; omit for the env box")
     try:
-        ns = ap.parse_args(argv)
+        ns = ap.parse(argv)
     except SystemExit as e:
         return EXIT_OK if e.code == 0 else EXIT_USAGE
     try:
         # The caller's and the box's configuration first, each a 3: never mistaken for a verdict.
         if memory.shape(ns.plane) is None:
-            raise memory.Unusable(f"the estate memory has no shape for {ns.plane}")
+            raise memory.Unusable(f"the estate memory has no shape for {rawdoor.said(ns.plane, quoted=False)}")
         if verb == "changed":
             store.parse_since(ns.window)
         cfg = registry.plane(ns.plane, ns.target)
@@ -623,7 +669,7 @@ def memory_main(verb: str, argv: list[str]) -> int:
             raise memory.Unusable(f"no box to answer for: set {wire.base_url_var(ns.plane)} or name a --target")
         ledger = LedgerConfig.from_env().audit_log_path
     except (ProximoError, RuntimeError) as e:
-        print(f"unconfigured: {safe_text(str(e), paths=True)}", file=sys.stderr)
+        _say(f"unconfigured: {safe_text(str(e), paths=True)}")
         return EXIT_USAGE
     try:
         if verb == "learn":
@@ -635,14 +681,15 @@ def memory_main(verb: str, argv: list[str]) -> int:
         else:
             out = memory.changed(ledger, ns.plane, box, ns.window)
     except memory.Unusable as e:
-        print(f"unconfigured: {safe_text(str(e), paths=True)}", file=sys.stderr)
+        _say(f"unconfigured: {safe_text(str(e), paths=True)}")
         return EXIT_USAGE
+    except UnicodeEncodeError as e:       # the caller's words held a byte that is not UTF-8
+        return _unencodable(e)
     except ProximoError as e:             # the taint marker could not be written: the spine's refusal
-        print(f"refused: {e}", file=sys.stderr)
+        _say(f"refused: {e}")
         return EXIT_REFUSED
     except (OSError, sqlite3.Error) as e:
-        print(f"unconfigured: the estate memory could not be read ({safe_exception_text(e, paths=True)})",
-              file=sys.stderr)
+        _say(f"unconfigured: the estate memory could not be read ({safe_exception_text(e, paths=True)})")
         return EXIT_USAGE
     print(json.dumps(out, indent=2, sort_keys=True, default=str))
     return EXIT_OK
@@ -674,16 +721,16 @@ def consent_show(argv: list[str]) -> int:
     must be recomputed from what is shown, box and net included; and the ledger's keyed chain must verify
     (to `PROXIMO_AUDIT_EXPECTED_HEAD` when it is pinned), so a row rewritten with its binding recomputed is
     caught by the chain. Any of those failing exits refused with the arguments unprinted."""
-    from proximo.core import rawdoor, spine  # noqa: PLC0415
-    from proximo.core.ledger import LedgerConfig, ledger_key, parse_lines, read_log, verify_lines  # noqa: PLC0415
+    from proximo.core.engine import spine  # noqa: PLC0415
+    from proximo.core.engine.ledger import LedgerConfig, ledger_key, parse_lines, read_log, verify_lines  # noqa: PLC0415
     if len(argv) != 1 or not argv[0].strip():
-        print("usage: proximo-core consent show <consent_id>", file=sys.stderr)
+        _say("usage: proximo-core consent show <consent_id>")
         return EXIT_USAGE
     want = argv[0].strip().lower()
     cfg = LedgerConfig.from_env()
 
     def refuse(why: str) -> int:
-        print(f"refused: {rawdoor.echo(why, 400)}", file=sys.stderr)
+        _say(f"refused: {rawdoor.plain(why)}")
         return EXIT_REFUSED
     try:
         lines = read_log(cfg.audit_log_path)
@@ -693,10 +740,10 @@ def consent_show(argv: list[str]) -> int:
             if e.get("action") == "core.refuse" and isinstance((e.get("detail") or {}).get("proposed"), dict)
             and str(e["detail"]["proposed"].get("consent_id", "")).startswith(want)]
     if not rows or len(want) < 8:
-        return refuse(f"no refused call carries consent id {rawdoor.quote(want, 20)} (at least 8 characters)")
+        return refuse(f"no refused call carries consent id {rawdoor.said(want)} (at least 8 characters)")
     ids = {str(e["detail"]["proposed"].get("consent_id")) for e in rows}
     if len(ids) > 1:
-        return refuse(f"{rawdoor.quote(want, 20)} is the start of {len(ids)} consent ids; give more of it")
+        return refuse(f"{rawdoor.said(want)} is the start of {len(ids)} consent ids; give more of it")
     proposals = {json.dumps(e["detail"]["proposed"], sort_keys=True, default=str) for e in rows}
     if len(proposals) > 1:
         return refuse(f"more than one different proposal carries consent id {next(iter(ids))[:12]}: "
@@ -729,6 +776,8 @@ def consent_show(argv: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     envfile.load(announce=False, prog="proximo-core")   # the operator's file; quiet: stderr is a contract here
+    for line in knobs_said():                              # a cap knob still set: named, never read
+        _say(f"proximo-core: {line}")
     # These verbs run past a retired switch: disarm DROPS write authority, doctor names the switch,
     # mint and badge print. Arm and every call refuse while one is set.
     if argv[:1] == ["mint"]:
@@ -750,7 +799,7 @@ def main(argv: list[str] | None = None) -> int:
         return audit_main(argv[1:])
     if argv[:1] == ["arm"] or argv[:1] and argv[0] in MEMORY_VERBS:
         return arm_main("arm", argv[1:]) if argv[0] == "arm" else memory_main(argv[0], argv[1:])
-    ap = argparse.ArgumentParser(prog="proximo-core", description=(__doc__ or "").split("\n")[0],
+    ap = _Parser(prog="proximo-core", description=(__doc__ or "").split("\n")[0],
                                  epilog=BANNER, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("plane", help="pve, pbs, pmg or pdm")
     ap.add_argument("method", help="GET, POST, PUT, DELETE, or `undo` (then path is a capture's id)")
@@ -764,8 +813,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="run a mutation. Without it a POST, PUT, DELETE or `undo` prints its plan and "
                          "mutates nothing, as on every other door; a read needs no flag")
     ap.add_argument("--fields", default=None,
-                    help="a read's rows are LEAN by default (names, states, ids); 'all' for the "
-                         "vendor's rows, 'a,b' for exactly those")
+                    help="a read's rows are the vendor's, whole, by default; 'a,b' for exactly those keys; "
+                         "on a plan, the parameters to show in full ('a,b' or 'all')")
     ap.add_argument("--wait", default=None, type=int,
                     help="seconds (0..600) to poll a task-backed mutation to its end, default 60; "
                          "0 submits only. On a read, allowed on a .../tasks/{upid}/status address")
@@ -785,26 +834,66 @@ def main(argv: list[str] | None = None) -> int:
     # from a governance refusal, and EXIT_USAGE was unreachable. A script branching on 2 must be
     # reading the spine's verdict, never argv.
     try:
-        ns = ap.parse_args(argv)
+        ns = ap.parse(argv)
     except SystemExit as e:
         return EXIT_OK if e.code == 0 else EXIT_USAGE
 
-    token = rawdoor.OPERATOR_VIEW.set(True)    # no model reads this door: a plan prints every argument in full
-    try:
-        return _run(ns)
-    finally:
-        rawdoor.OPERATOR_VIEW.reset(token)
+    return _run(ns)
+
+
+def _asked_for(out: dict[str, Any]) -> dict[str, Any]:
+    """A plan as this door hands it: where the core counts the parameters not shown, the shell's own
+    spelling of how to ask for them."""
+    more = out.get("parameters_more")
+    return {**out, "next": f"{more} more: --fields a,b or --fields all"} if isinstance(more, int) else out
+
+
+def _vendor_facts(facts: dict[str, Any] | None) -> None:
+    """The vendor's reason as a script reads it on stdout: `code` and the facts, one line of JSON (nothing when the
+    error carries none)."""
+    if facts is not None:
+        print(json.dumps({"code": unwritable.code_of(facts), **facts}, separators=(",", ":"), sort_keys=True))
+
+
+def _refused(e: ProximoError) -> int:
+    """Proximo's refusal (2); the vendor's answer that could not be read (`wire.AnswerUnread`, 4: the vendor's,
+    as a vendor error is; a read changed nothing, and a mutation's unread answer never reaches here: it ran); or a
+    confirmed call sent with no status back (`unwritable.unknown`, 6: not known to have finished), its facts on
+    stdout as for a call that ran. A refusal the vendor's error status caused (`unwritable.VendorError`) is 2, with
+    the vendor's reason on stdout as its facts; 4 when that status answered the call's own request (`wire_sent`), as
+    for any vendor error."""
+    if isinstance(e, wire.AnswerUnread):
+        _say(f"vendor: {e}")
+        return EXIT_VENDOR
+    shape = getattr(e, "shape", None)
+    if isinstance(shape, dict) and shape.get("ran") is False:   # a refusal the vendor's error status caused
+        _vendor_facts(shape)
+        if getattr(e, "wire_sent", False):     # the call's own request answered with it: the vendor's error, 4
+            _say(f"vendor: {e}")
+            return EXIT_VENDOR
+    if isinstance(shape, dict) and shape.get("ran") is None:
+        _say(f"proximo-core: {e}")
+        print(json.dumps({"code": unwritable.code_of(shape), **shape}, separators=(",", ":"), sort_keys=True))
+        return EXIT_UNFINISHED
+    _say(f"refused: {e}")
+    return EXIT_REFUSED
 
 
 def _run(ns: argparse.Namespace) -> int:
-    """The verb `main` parsed, run under the operator's view of a plan."""
+    """The verb `main` parsed."""
     try:
         # The box is resolved BEFORE anything is judged: an unknown name, a target of another
         # kind or an unreadable registry is the caller's configuration (3), never a verdict (2).
         cfg = registry.plane(ns.plane, ns.target)
     except ProximoError as e:
-        print(f"unconfigured: {e}", file=sys.stderr)
+        _say(f"unconfigured: {e}")
         return EXIT_USAGE
+    try:        # before anything is written or sent: every name and value of the call must encode as UTF-8
+        for text in (ns.path, *ns.args, ns.fields, ns.since):
+            if isinstance(text, str):
+                text.encode("utf-8")
+    except UnicodeEncodeError as e:
+        return _unencodable(e)
     # --plan WINS over --confirm, everywhere: a line that asks for the plan mutates nothing, whatever else it says.
     run = ns.confirm and not ns.plan
     if not _greeted(ns.method.upper() != "GET" and run and not ns.diagnose):   # a plan greets nobody
@@ -813,21 +902,21 @@ def _run(ns: argparse.Namespace) -> int:
         if ns.diagnose:
             # DIAGNOSE (B3): a read's flag, like --since; the subject is the path, alone.
             if ns.method.upper() != "GET":
-                print("usage: diagnose is a read: give GET and the subject's path", file=sys.stderr)
+                _say("usage: diagnose is a read: give GET and the subject's path")
                 return EXIT_USAGE
             if ns.args or ns.plan or ns.fields is not None or ns.since is not None or ns.wait is not None:
-                print("usage: diagnose takes the path alone: no k=v, --plan, --fields, --since or --wait",
-                      file=sys.stderr)
+                _say("usage: diagnose takes the path alone: no k=v, --plan, --fields, --since or --wait")
                 return EXIT_USAGE
             out = diagnose.run(ns.plane, ns.path, cfg=cfg)
-            print(json.dumps(out, separators=(",", ":"), sort_keys=True, default=str))
+            _answer(out)
             return EXIT_OK
         if ns.method.lower() == "undo":
             # The restore (B2): its plan unless --confirm; the id is the path argument.
             if ns.args:
                 raise ProximoError("undo takes no arguments: the capture is the argument; drop k=v")
             out = undo.restore(ns.path, plane=ns.plane, cfg=cfg, confirm=run, wait=ns.wait)
-            print(json.dumps(out, separators=(",", ":"), sort_keys=True, default=str))
+            out = _asked_for(out)
+            _answer(out)
             if not out.get("allowed", True):
                 return EXIT_REFUSED
             ended = exit_of(out, ns.wait) if run else EXIT_OK   # a restore that ran: its write's own end
@@ -840,33 +929,37 @@ def _run(ns: argparse.Namespace) -> int:
         # where it did, and the README's "nothing moves without confirm" was false of it (the 2026-11-19
         # read). A mutation now runs only with --confirm; without it the plan is printed and nothing moves.
         if ns.plan or (row.access != engine.READ and not run):
-            out = engine.plan(row, args, ns.path, cfg=cfg, detail=ns.fields)   # --fields: the full schema of those
-            print(json.dumps(out, separators=(",", ":"), sort_keys=True))
+            out = _asked_for(engine.plan(row, args, ns.path, cfg=cfg, detail=ns.fields))   # --fields: those named
+            _answer(out)
             if not out["allowed"]:
                 return EXIT_REFUSED
             return EXIT_OK if ns.plan else _not_run()
         out = engine.execute(row, args, path=ns.path, cfg=cfg, fields=ns.fields, since=ns.since, wait=ns.wait)
-        print(json.dumps(out, separators=(",", ":"), sort_keys=True, default=str))
+        _answer(out)
         return exit_of(out, ns.wait, command=row.access != engine.READ and row.wire == "ssh")
     except ProximoError as e:
-        print(f"refused: {e}", file=sys.stderr)
-        return EXIT_REFUSED
+        return _refused(e)
     except RuntimeError as e:
-        # An unconfigured estate. Not a governance refusal and not the caller's syntax error:
-        # it raised as an uncaught traceback with exit 1, which is in no contract at all.
-        print(f"unconfigured: {e}", file=sys.stderr)
-        return EXIT_USAGE
+        return _unconfigured(e)
     except httpx.HTTPStatusError as e:
         # The vendor answered and said no (403, 500, ...). Not our refusal, not the caller's
         # syntax: a script must be able to tell "Proxmox refused" from "the spine refused".
-        # The body is the vendor's reason; it goes out redacted and bounded.
-        print(f"vendor: HTTP {e.response.status_code}: {safe_exception_text(e)}", file=sys.stderr)
+        # The body is the vendor's reason; it goes out redacted and whole, escaped by the seal, and its facts
+        # (`wire.vendor_said`) on stdout, as one line of JSON under their word.
+        said = wire.vendor_words(e) or wire.login_words(e)    # a refused login: its status, never its body
+        _say(f"vendor: {said}" if said else f"vendor: HTTP {e.response.status_code}: {safe_exception_text(e)}")
+        _vendor_facts(wire.vendor_said(e))
         return EXIT_VENDOR
     except httpx.TransportError as e:
-        print(f"vendor: unreachable: {safe_exception_text(e)}", file=sys.stderr)
+        # "unreachable" only when nothing was sent; a read sent and not answered says so (a mutation never gets
+        # here: `unwritable.unknown`)
+        sent = engine.delivery_of(e) != "never-sent"
+        _say(f"vendor: {'no answer to the read' if sent else 'unreachable'}: {safe_exception_text(e)}")
         return EXIT_VENDOR
+    except UnicodeEncodeError as e:
+        return _unencodable(e)
     except (KeyError, ValueError, OSError) as e:
-        print(f"usage: {e}", file=sys.stderr)
+        _say(f"usage: {e}")
         return EXIT_USAGE
 
 

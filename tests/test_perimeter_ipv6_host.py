@@ -18,9 +18,9 @@ pytest.importorskip("starlette", reason="the [http] extra is not installed")
 
 from starlette.testclient import TestClient  # noqa: E402
 
-from proximo.core import principal  # noqa: E402
+from proximo.core.doors import guard  # noqa: E402
 from proximo.core.doors import http as face  # noqa: E402
-from proximo.core.perimeter import guard  # noqa: E402
+from proximo.core.engine import principal  # noqa: E402
 
 TOKEN = "t0k"  # noqa: S105 -- a test's own bearer
 
@@ -84,7 +84,8 @@ def test_a_link_local_address_with_a_zone_answers_the_host_without_it(env):
 def test_the_mcp_http_door_and_the_a2a_door_answer_on_ipv6_loopback_too(env):
     """One shared site, held by behaviour on each door and not only by the stack's class names."""
     pytest.importorskip("a2a", reason="the [a2a] extra is not installed")
-    from proximo.core.doors import a2a, mcphttp
+    from proximo.core.doors import mcphttp
+    from proximo.core.doors.a2a import door as a2a
     mcp_app = mcphttp.build_app("http://[::1]:8080/", token=None)
     a2a_app = a2a.build_app("http://[::1]:8080/", token=None)
     for app, path in ((mcp_app, "/healthz"), (a2a_app, "/.well-known/agent-card.json")):

@@ -3,7 +3,7 @@
 The 0.44 commands sourced `~/.config/proximo/proximo.env` before reading any config; the core
 doors did not, because the 0.44 shims did it for them. At the default-command swap that would
 have made a gate set in the file (`PROXIMO_FORBID`, an arm source, the audit log) silently inert
-on the default command: fail-dangerous. `proximo.core.envfile` is the core's loader, and every
+on the default command: fail-dangerous. `proximo.core.engine.envfile` is the core's loader, and every
 door calls it before its first env read, with the process environment winning. Each door test
 stubs the step after the load and asserts the file's key had arrived by then.
 """
@@ -13,8 +13,8 @@ import os
 
 import pytest
 
-from proximo.core import envfile, principal
 from proximo.core.doors import cli, mcp, network
+from proximo.core.engine import envfile, principal
 
 
 @pytest.fixture(autouse=True)
@@ -126,7 +126,7 @@ def test_the_shell_door_sources_the_file_before_a_verb(tmp_path, monkeypatch):
 # --- the order is the point: the file is read BEFORE the refusal reads the environment --------
 
 def test_the_stdio_door_refuses_a_switch_set_only_in_the_file(tmp_path, monkeypatch, capsys):
-    """Lens round 2 (2026-10-17): with the load moved after the refusal, every test stayed green and a
+    """With the load moved after the refusal, every test stayed green and a
     PROXIMO_SURFACES in the file alone would have been served wide. This pins load-before-refuse."""
     _file(tmp_path, "PROXIMO_SURFACES=pve\n")
     monkeypatch.setattr(mcp, "build_server", lambda *a, **k: (_ for _ in ()).throw(AssertionError("built")))
@@ -181,7 +181,7 @@ def test_a_non_allowlist_key_still_compares_as_raw_text(tmp_path, monkeypatch, _
 
 
 def _refusal(lane: str, vmid: str) -> str:
-    from proximo.core import spine
+    from proximo.core.engine import spine
     r = spine.opt_in_refusal(lane, vmid)
     assert r is not None
     return r.reason

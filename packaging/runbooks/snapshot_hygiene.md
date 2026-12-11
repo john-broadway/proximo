@@ -2,7 +2,7 @@
 
 plane: pve
 
-Reads, then deletes only what the operator picks. Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed write or timeout: stop. Lists: read plain first, and an empty list ends there (fields= on an empty list is refused). Otherwise read again with the fields named. An answer that fails, is refused, or is cut (truncated, or summarized with no data) is unread.
+Reads, then deletes only what the operator picks. Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed write or timeout: stop. Lists: read plain first, and an empty list ends there (fields= on an empty list is refused). Otherwise read again with the fields named. An answer that fails or is refused is unread.
 
 1. GET /cluster/resources with type=vm (fields=vmid,name,node,type,template). Unread: stop. For each node: GET /nodes/{node}/time (fields=time) for its now.
 2. For each guest: GET /nodes/{node}/qemu/{vmid}/snapshot, or GET /nodes/{node}/lxc/{vmid}/snapshot for a container (fields=name,snaptime,parent). Unread: that guest is unknown. Skip current: it is the running state.

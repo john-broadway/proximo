@@ -21,7 +21,7 @@ Each line is one JSON object. Its **body** is these fields:
 | `action` | what happened, e.g. `core.execute`, `core.refuse`, `core.consent_spent`, `audit_rotate` |
 | `target` | what it happened to, e.g. `pve:POST /nodes/pve1/qemu/101/snapshot`; control characters U+0000 to U+001F become `?`, and past 512 characters it is cut and ends `…[truncated]` |
 | `mutation` | `true` if the address changes something |
-| `outcome` | a short word: `ok`, `refused`, `rejected`, `error`, `submitted`, `incomplete`, `undo_point`, or `executing` (written before the wire, closed by a later row). The list is open; a checker must not reject a word it does not know |
+| `outcome` | a short word: `ok`, `refused`, `rejected`, `error`, `submitted`, `accepted` (the vendor answered 2xx and its body could not be read), `incomplete`, `undo_point`, or `executing` (written before the wire, closed by a later row). The list is open; a checker must not reject a word it does not know |
 | `detail` | an object; what the action recorded. A secret-named argument is a fingerprint, never raw |
 | `remote` | present only when the call went to a named box rather than the default one; sanitized like `target` |
 | `principal` | present only when the caller was identified: `{id, via, face}`; `id` sanitized like `target` |
@@ -42,8 +42,9 @@ the file this way too. Blank lines are skipped, and so is surrounding whitespace
 JSON whitespace added inside a row changes no content and is not a break.
 
 A row the writer cannot have produced is a break at its line, never a crash: bytes that are not
-UTF-8, an escaped lone surrogate (`row holds characters the writer cannot produce`), and a number
-or nesting too large for a JSON reader (`unparseable line`).
+UTF-8 (`row holds bytes that are not UTF-8`), and a number or nesting too large for a JSON reader
+(`unparseable line`). An escaped lone surrogate (`\ud800`) is not a break: a vendor may send one,
+and the writer writes it that way, the one character UTF-8 cannot hold.
 
 ## The chain
 
@@ -51,7 +52,9 @@ For each row, in file order:
 
 1. **body** = the row without `prev_hash`, `entry_hash` and `alg`.
 2. **canonical** = `json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`,
-   encoded as UTF-8.
+   with each lone surrogate (a code point from U+D800 to U+DFFF) written as its escape, `\u`
+   and four lowercase hex digits, as `json.dumps` writes it with `ensure_ascii=True`; then
+   encoded as UTF-8. A body with no lone surrogate is exactly what `json.dumps` writes.
 3. **entry_hash** = `HMAC-SHA256(key, prev_hash as ASCII || canonical)`, hex. An unkeyed log uses
    plain `SHA-256` of the same bytes.
 4. `prev_hash` must equal the previous row's `entry_hash`.
@@ -112,5 +115,5 @@ python3 scripts/verify_ledger.py audit.log --key audit.key --expected-head <the 
   log with no rows** all refuse: an empty ledger proves nothing. A pin is read in either case.
 
 Omit `--key` only for an unkeyed archive. The script checks a single-algorithm log; a sealed
-archive that mixes keyed and unkeyed rows needs `proximo.core.ledger.verify_chain`. Its test suite
+archive that mixes keyed and unkeyed rows needs `proximo.core.engine.ledger.verify_chain`. Its test suite
 holds it to the core: every planted break is judged by both, and they must agree to the line.

@@ -16,8 +16,8 @@ import tomllib
 
 import pytest
 
-from proximo.core import engine
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
 from test_tiers_harvest import bj  # the record is built, with its checks, by the build
 
 RECORD = pathlib.Path(__file__).resolve().parent.parent / "records" / "taint.toml"
@@ -59,7 +59,7 @@ def test_every_line_is_a_sentence_that_names_its_provenance():
 
 
 def test_no_line_is_a_shorthand():
-    """`{}` fits any segment; lens 2 rejected `{qemu|lxc}` in prose and the same rule holds
+    """`{}` fits any segment; a review rejected `{qemu|lxc}` in prose and the same rule holds
     here: one line, one published spelling."""
     bad = [k for k, _ in _lines() if "{}" in k or "|" in k]
     assert not bad, bad
@@ -101,10 +101,10 @@ def test_a_line_for_an_address_the_engine_never_serves_is_refused_at_load(monkey
 
 
 def test_the_build_itself_refuses_an_inert_taint_line(records):
-    """Not the function: the BUILD. A lens found `build()` green with its `refuse_inert_untrusted`
+    """Not the function: the BUILD. A review found `build()` green with its `refuse_inert_untrusted`
     call deleted, because every test drove the function directly."""
     real = bj.read_inputs()[1]["taint.toml"]
-    line = '"pve:GET /nodes/{node}/not-a-thing" = { why = "a sentence for an address nobody publishes [lens]" }'
+    line = '"pve:GET /nodes/{node}/not-a-thing" = { why = "a sentence for an address nobody publishes [review]" }'
     inert = real + "\n" + line + "\n"
     with pytest.raises(ProximoError, match="taint.toml names 1 key"):
         records(**{"taint.toml": inert})

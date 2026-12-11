@@ -2,7 +2,7 @@
 
 plane: pve
 
-Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed or cut read, failed write, timeout: stop. Paths say qemu; a container uses lxc.
+Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed read, failed write, timeout: stop. Paths say qemu; a container uses lxc.
 
 1. The operator names {node} and {vmid}. GET /nodes/{node}/qemu/{vmid}/pending with fields=key. GET /nodes/{node}/qemu/{vmid}/config with fields=name (hostname for lxc), digest, and each of protection, lock, template only if the key list has it (missing: 0 or none; never name it). The operator confirms the name; it and digest are its identity. Stop if protection is 1, lock is set, or template is 1 (clones may use it).
 2. GET /nodes/{node}/storage with content=backup (fields=storage,active); inactive: unread. For each active {storage}: GET /nodes/{node}/storage/{storage}/content with content=backup and the vmid (fields=volid,ctime). Report the newest (listed, not tested). None or any unread: go on only on the operator's yes.

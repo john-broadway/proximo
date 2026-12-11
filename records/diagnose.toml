@@ -13,7 +13,7 @@
 # A record that says it was cut (`truncated`, the shell wire's per-stream cap) holds a prefix, not
 # the output: the section keeps it, is not judged for flags, and makes the diagnosis incomplete.
 #
-# Flag shapes (`proximo.core.diagnose`):
+# Flag shapes (`proximo.core.engine.diagnose`):
 #   { over = [used, total], at = 0.9, says = "..." }   the ratio of two fields past `at`; a
 #                                                       `fraction` field, when the vendor publishes
 #                                                       one, is read instead of dividing; with

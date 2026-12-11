@@ -14,7 +14,7 @@ import pathlib
 
 import pytest
 
-from proximo.core import apitree
+from proximo.core.vendor import apitree
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -44,7 +44,8 @@ def test_every_rule_carried_has_a_shape_the_build_knows():
 
 
 def test_the_shipped_json_carries_the_same_rule():
-    shipped = json.loads(gzip.decompress((ROOT / "src" / "proximo" / "core" / "proximo.json.gz").read_bytes()))
+    shipped = json.loads(gzip.decompress(
+        (ROOT / "src" / "proximo" / "core" / "vendor" / "proximo.json.gz").read_bytes()))
     by = {(r["product"], r["method"], r["path"]): r.get("permissions", "MISSING") for r in shipped["rows"]}
     for r in _vendor():
         assert by[(r["product"], r["method"], r["path"])] == r["permissions"]
@@ -54,7 +55,7 @@ _PERM = ["perm", "/", ["Sys.Audit"]]
 _DICT = {"path": [], "privs": ["Sys.Audit"], "partial": False}
 
 
-# ONE DEFECT PER CASE (lens 2 on 5684e6f: a case with two defects let the second guard hide the first,
+# ONE DEFECT PER CASE (a case with two defects let the second guard hide the first,
 # and 13 mutants survived). Each case is a known-good rule with exactly one thing wrong.
 @pytest.mark.parametrize("rule, product, says", [
     ("all", "pve", "a mapping"),
@@ -110,7 +111,7 @@ _DICT = {"path": [], "privs": ["Sys.Audit"], "partial": False}
     ({"or": [{"check": _DICT}, {"userParam": 5}]}, "pbs", "or: userParam"),
     ({"or": [{"check": _DICT}, {"userParam": ""}]}, "pbs", "or: userParam"),
     ({"or": [{"check": {**_DICT, "privs": []}}, {"userParam": "userid"}]}, "pdm", "or: check privs"),
-    # lens 3 on 3968904: unbound cases, and the grammar tightened to exactly the data
+    # unbound cases, and the grammar tightened to exactly the data
     ({"check": ["perm", "/", ["Sys.Audit"], "require_param", ""]}, "pve", "option the map does not know"),
     ({"check": ["perm", "/", ["Sys.Audit"], "any", True]}, "pve", "option the map does not know"),
     ({"check": ["perm", "/", ["Sys.Audit"], "any", 1.0]}, "pve", "option the map does not know"),
@@ -128,7 +129,7 @@ _DICT = {"path": [], "privs": ["Sys.Audit"], "partial": False}
     ({"or": [{"check": _DICT}, {"check": _DICT}]}, "pbs", "or is one check and one userParam"),
     ({"or": [{"userParam": "userid"}, {"userParam": "userid"}]}, "pbs", "or is one check and one userParam"),
     ({"and": [{"check": _DICT}, {"userParam": "userid"}]}, "pdm", "and: a part"),
-    # lens 4 on c31a318: tightenings the suite did not bind
+    # tightenings the suite did not bind
     ({"or": [{"check": _DICT}, {"check": _DICT}, {"userParam": "userid"}]}, "pbs", "or is one check and one userParam"),
     ({"check": ["userid-group", [7]]}, "pve", "userid-group is not"),
     ({"check": ["userid-group", [""]]}, "pve", "userid-group is not"),
@@ -167,8 +168,8 @@ def test_every_known_shape_passes(rule, product):
 
 
 def test_the_shipped_build_refuses_a_vendor_stage_with_a_bad_rule():
-    """Lens on 85eb5fe: the build's own refusal was never exercised (deleting it passed the suite)."""
-    from proximo.core.errors import ProximoError
+    """The build's own refusal was never exercised (deleting it passed the suite)."""
+    from proximo.core.engine.errors import ProximoError
     from test_tiers_harvest import bj
 
     vendor = _vendor()
@@ -191,7 +192,7 @@ def test_the_vendor_stage_build_refuses_an_api_viewer_with_a_bad_rule(tmp_path, 
 
 
 def test_an_empty_rule_from_the_vendor_is_refused_not_read_as_none(tmp_path, monkeypatch):
-    """Lens on 85eb5fe: `permissions or None` turned a published {} into "no rule", a guess."""
+    """`permissions or None` turned a published {} into "no rule", a guess."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("bgt2", ROOT / "scripts" / "build_governance_table.py")
     bgt = importlib.util.module_from_spec(spec)
@@ -207,16 +208,16 @@ def test_an_empty_rule_from_the_vendor_is_refused_not_read_as_none(tmp_path, mon
 @pytest.mark.parametrize("product, rule", [
     (None, {"check": "Sys.Audit"}),                      # a shape no product writes
     ("pbs", {"check": ["perm", "/", ["Sys.Audit"]]}),     # a real PVE rule on a PBS row
-    ("pve", {}),                                          # lens 4: `permissions or None` would load it
+    ("pve", {}),                                          # `permissions or None` would load it
 ])
 def test_the_loader_refuses_a_shipped_rule_of_an_unknown_shape(monkeypatch, product, rule):
     """The rule is checked twice at build (vendor stage, shipped table) and once more on load, like
-    every column: a damaged shipped file refuses every address, never a half-read rule. (Lens 3 on
-    3968904: this test was deleted by the rewrite of the cases above it, so the load check went
-    unproven; restored with the per-product case.)"""
-    from proximo.core.errors import ProximoError
+    every column: a damaged shipped file refuses every address, never a half-read rule. (This test was
+    deleted by the rewrite of the cases above it, so the load check went unproven;
+    restored with the per-product case.)"""
+    from proximo.core.engine.errors import ProximoError
 
-    doc = json.loads(gzip.decompress((ROOT / "src" / "proximo" / "core" / "proximo.json.gz").read_bytes()))
+    doc = json.loads(gzip.decompress((ROOT / "src" / "proximo" / "core" / "vendor" / "proximo.json.gz").read_bytes()))
     i = next(i for i, r in enumerate(doc["rows"]) if product is None or r["product"] == product)
     doc["rows"][i]["permissions"] = rule
     blob = gzip.compress(json.dumps(doc).encode())
@@ -233,12 +234,12 @@ def test_the_loader_refuses_a_shipped_rule_of_an_unknown_shape(monkeypatch, prod
 
 
 def test_the_pmg_roles_are_exactly_the_four_pmg_publishes():
-    """Lens 3: adding a role (say "root") went unseen. PMG's api-viewer names four, measured."""
+    """Adding a role (say "root") went unseen. PMG's api-viewer names four, measured."""
     assert apitree._PMG_ROLES == frozenset({"admin", "audit", "qmanager", "quser"})
 
 
 def test_a_rule_nested_past_any_real_depth_is_refused_not_a_recursion_error():
-    """Lens 3: a tampered file nesting PVE or 2,000 deep overflowed the stack (RecursionError, not
+    """A tampered file nesting PVE or 2,000 deep overflowed the stack (RecursionError, not
     the loader's refusal). The data nests 2 deep; the grammar stops at 8."""
     c = _PERM
     for _ in range(2_000):
@@ -248,10 +249,10 @@ def test_a_rule_nested_past_any_real_depth_is_refused_not_a_recursion_error():
 
 
 def test_a_shell_lane_row_carries_no_rule_or_the_loader_refuses(monkeypatch):
-    """Lens 3: nothing at load tied "no rule" to the shell lane (Proximo's rows, not the vendor's)."""
-    from proximo.core.errors import ProximoError
+    """Nothing at load tied "no rule" to the shell lane (Proximo's rows, not the vendor's)."""
+    from proximo.core.engine.errors import ProximoError
 
-    doc = json.loads(gzip.decompress((ROOT / "src" / "proximo" / "core" / "proximo.json.gz").read_bytes()))
+    doc = json.loads(gzip.decompress((ROOT / "src" / "proximo" / "core" / "vendor" / "proximo.json.gz").read_bytes()))
     i = next(i for i, r in enumerate(doc["rows"]) if r["wire"] == "ssh")
     doc["rows"][i]["permissions"] = {"user": "all"}
     blob = gzip.compress(json.dumps(doc).encode())
@@ -275,7 +276,7 @@ def _nested(levels):
 
 
 def test_the_depth_cap_is_eight_exactly():
-    """Lens 4 on c31a318: only the 2,000-deep case existed, so a cap of 2, of 100, or `>=` all
+    """Only the 2,000-deep case existed, so a cap of 2, of 100, or `>=` all
     passed. The innermost check of n nested ors sits at depth n."""
     assert apitree.rule_problem(_nested(8), "pve") is None
     problem = apitree.rule_problem(_nested(9), "pve")
@@ -293,7 +294,7 @@ def _serve_package_file(monkeypatch, blob):
 
 
 def test_a_shipped_file_nested_past_the_parsers_stack_is_refused_not_a_traceback(monkeypatch):
-    """Lens 4 on c31a318: json.loads itself raised RecursionError on a 10,000-deep value, before
+    """Json.loads itself raised RecursionError on a 10,000-deep value, before
     any column was read, and the loader caught only (OSError, EOFError, ValueError, zlib.error).
 
     Where the parser gives up is the machine's, not ours: Python 3.14 bounds recursion by the real
@@ -301,7 +302,7 @@ def test_a_shipped_file_nested_past_the_parsers_stack_is_refused_not_a_traceback
     test pinned the RecursionError sentence and went red there while green on an 8 MiB box). So
     the overflow is raised here, not hoped for: whatever the stack, a RecursionError out of the
     parser is the loader's sentence."""
-    from proximo.core.errors import ProximoError
+    from proximo.core.engine.errors import ProximoError
 
     _serve_package_file(monkeypatch, gzip.compress(b"{}"))
 
@@ -316,7 +317,7 @@ def test_a_shipped_file_100000_deep_is_refused_by_a_sentence_on_any_stack(monkey
     """The real file, the real parser. A small stack overflows in the parser; a large one parses
     a list a hundred thousand deep, which is not the schema. Either way it is the loader's own
     refusal, never a traceback and never a served address."""
-    from proximo.core.errors import ProximoError
+    from proximo.core.engine.errors import ProximoError
 
     _serve_package_file(monkeypatch, gzip.compress(b"[" * 100_000 + b"]" * 100_000))
     with pytest.raises(ProximoError, match=r"cannot be read \(RecursionError\)|is not schema \d+ with rows") as refused:

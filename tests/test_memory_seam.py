@@ -7,7 +7,8 @@ import sqlite3
 
 import pytest
 
-from proximo.core import engine, memory, memory_pve
+from proximo.core.engine import engine, memory
+from proximo.core.vendor.pve import memory as memory_pve
 
 
 class _ReadRow:
@@ -104,7 +105,7 @@ def test_with_no_id_names_a_digits_word_is_an_id_or_nothing(monkeypatch):
 # --- a shape declares its uses and its unmatched kinds (nothing PVE-literal left in memory.py) ------
 
 def test_pve_and_pbs_declare_their_uses_and_their_unmatched_kinds():
-    from proximo.core import memory_pbs  # noqa: PLC0415
+    from proximo.core.vendor.pbs import memory as memory_pbs  # noqa: PLC0415
     pve, pbs = memory_pve.SHAPE, memory_pbs.SHAPE
     assert (pve.answers_uses, pve.no_ident_kinds, pve.no_name_kinds) == (
         True, frozenset({"acl"}), frozenset({"acl", "backup"}))

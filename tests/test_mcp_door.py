@@ -18,10 +18,11 @@ import pytest
 
 mcp_sdk = pytest.importorskip("mcp", reason="the [mcp] extra is not installed")
 
-from proximo.core import engine, mcpcompat  # noqa: E402
 from proximo.core.doors import mcp as door  # noqa: E402
-from proximo.core.errors import ProximoError  # noqa: E402
-from proximo.core.ledger import LedgerConfig, open_ledger  # noqa: E402
+from proximo.core.doors import mcpcompat  # noqa: E402
+from proximo.core.engine import engine  # noqa: E402
+from proximo.core.engine.errors import ProximoError  # noqa: E402
+from proximo.core.engine.ledger import LedgerConfig, open_ledger  # noqa: E402
 
 
 def _call(server, name, args):
@@ -164,7 +165,7 @@ def test_the_door_over_the_real_stdio_wire(tmp_path):
             hints = {t.name: mcpcompat.annotations_read_only(t.annotations) for t in tools.tools}
             assert hints["proximo_call"] is False and hints["proximo_read"] is True
             # proximo_plan declares no `confirm`: this call carried one for years and the SDK dropped
-            # it. Undeclared arguments are refused now (lens 3, 2026-10-05), so the plan's own args.
+            # it. Undeclared arguments are refused now, so the plan's own args.
             mutate = {"plane": "pve", "method": "DELETE", "path": "/nodes/x/qemu/1"}
             res = await asyncio.wait_for(s.call_tool("proximo_plan", mutate), timeout=30)
             assert not mcpcompat.result_is_error(res)
@@ -181,7 +182,7 @@ def test_the_door_over_the_real_stdio_wire(tmp_path):
 
 def test_the_door_without_the_sdk_says_which_extra(monkeypatch):
     """A missing SDK is one line naming what to install, never a traceback."""
-    monkeypatch.setitem(sys.modules, "proximo.core.mcpcompat", None)
+    monkeypatch.setitem(sys.modules, "proximo.core.doors.mcpcompat", None)
     with pytest.raises(ProximoError, match=r"pip install proximo-proxmox"):
         door.build_server()
 
@@ -192,7 +193,7 @@ def test_the_engine_is_what_the_door_calls():
     assert door.plan("pve", "GET", "/nodes/x/status")["address"] == row.address
 
 
-# --- the second lens round, pinned -----------------------------------------------------------
+# --- the second review round, pinned ---------------------------------------------------------
 
 def test_a_vendor_error_reaches_the_client_without_the_estates_address(server, monkeypatch, tmp_path):
     """httpx names host, port and path in its message. On 1.x that reached the client verbatim;
@@ -237,7 +238,7 @@ def test_audit_verify_is_a_read_and_mints_no_key(server, tmp_path):
 
 def test_the_env_pin_is_a_row_the_chain_must_still_hold(server, tmp_path, monkeypatch):
     """PROXIMO_AUDIT_EXPECTED_HEAD is a static value and the head moves on every row, so an exact
-    match went red on the first legitimate row (lens 3, 10-18). The env pin is a row the chain must
+    match went red on the first legitimate row. The env pin is a row the chain must
     still HOLD: later rows are fine; a cut below it, or a replaced file, is not. The argument stays
     exact: a caller passing a fresh off-box head is asking about the tail."""
     log = tmp_path / "audit.log"
@@ -276,7 +277,7 @@ def test_find_refuses_a_negative_limit(server):
         asyncio.run(server.call_tool("proximo_find", {"query": "qemu", "limit": -1}))
 
 
-# --- the stdio door's own main, driven (the swap's lens, 2026-10-17: a grep is not a drive) -----
+# --- the stdio door's own main, driven (a grep is not a drive) -----
 
 def _rows(path):
     import json  # noqa: PLC0415

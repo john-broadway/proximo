@@ -18,17 +18,18 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import engine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 from test_tiers_harvest import bj  # the record is built, with its checks, by the build
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "proximo"
 RECORD = SRC.parent.parent / "records" / "secrets.toml"
 
 #: pve 21 · pbs 17 · pmg 16 · pdm 14. 61 on 2026-09-24 (the wrappers' strips + the vendor schemas +
-#: lens 1); +6 on 2026-09-28, the strips 0.44 kept in shapes the scan could not see (STRIPS_044);
+#: a review); +6 on 2026-09-28, the strips 0.44 kept in shapes the scan could not see (STRIPS_044);
 #: +1 the same day, the quarantine link 0.44's docstring told the model was a password (bearer).
-#: 68 until 2026-10-04; lenses 1+2 added 13 lines on a mutation's own answer (bearer mints, echo drops) and
+#: 68 until 2026-10-04; reviews 1+2 added 13 lines on a mutation's own answer (bearer mints, echo drops) and
 #: 1 GET drop; the 4 tfa lines carry `args` too and count among the 11 arg lines, not here.
 EXACT_LINES = 86
 
@@ -53,7 +54,7 @@ def _read_lines() -> dict:
 
 def test_the_record_is_exact_and_names_only_addresses_the_door_serves():
     """A line lives on a read the door serves or on a mutation it may open (a token mint's
-    one-time answer, lens 1 B1); never on a tunnel or a hard-gated byte stream."""
+    one-time answer); never on a tunnel or a hard-gated byte stream."""
     live = {r.key: r for r in engine.table().values()}
     keys = list(_read_lines())
     assert not (set(keys) - set(live)), sorted(set(keys) - set(live))[:5]
@@ -76,7 +77,7 @@ def test_the_arg_secret_lines_name_mutations_and_fingerprint_their_args():
     # non-empty `args` list of field names and a why.
     live = {r.key: r for r in engine.table().values()}
     arg_lines = {k: v for k, v in _record().items() if "args" in v}
-    # +2 otel-headers (lens 1 N7), +4 a second factor's value (lens 2 N6)
+    # +2 otel-headers, +4 a second factor's value
     assert len(arg_lines) == 11, sorted(arg_lines)
     for k, v in arg_lines.items():
         assert k in live and live[k].access == "mutate" and not live[k].excluded, k
@@ -204,7 +205,7 @@ def _uncovered(vendor: dict[str, list[str]]) -> list[str]:
     """Every vendor candidate the record neither withholds nor names as no credential. A
     mutation's answer is governed by its OWN line merged with its read twin's (the row's `secret`),
     a bearer line serves it whole and labelled, and a HELD, excluded or hard-gated address never
-    answers at all (two lenses, 2026-10-04: the guard had read GETs alone)."""
+    answers at all (two reviews, 2026-10-04: the guard had read GETs alone)."""
     out = []
     live = {r.key: r for r in engine.table().values()}
     for addr, fields in vendor.items():
@@ -227,7 +228,7 @@ def _uncovered(vendor: dict[str, list[str]]) -> list[str]:
 def test_every_credential_the_vendor_schema_declares_is_withheld_or_named():
     """scripts/secret_returns.py writes the candidates from the published api-viewer; the record
     must answer each one. pdm's node-status keys and an answer file's subscription-key were the
-    two a hand pass missed (lens 1, 2026-09-24)."""
+    two a hand pass missed."""
     vendor = json.loads(VENDOR.read_text())
     assert len(vendor) >= 50, f"{len(vendor)} candidate addresses: the fixture has gone thin"
     assert not _uncovered(vendor), _uncovered(vendor)
@@ -327,7 +328,7 @@ def _rule(product, method, path):
 
 def test_a_bearer_value_never_reaches_a_receipt_raw():
     """The ledger's scrub, not only the envelope: an UNDO capture or a mutation's args under a
-    bearer line are fingerprinted whole (lens 2026-09-28: `ledgered` read only drop and userinfo)."""
+    bearer line are fingerprinted whole (`ledgered` read only drop and userinfo)."""
     rule = engine.resolve("pmg", "GET", "/quarantine/link").secret
     assert rule[4]
     assert engine.ledgered(LINK, rule=rule).startswith("[redacted sha256:")
@@ -336,7 +337,7 @@ def test_a_bearer_value_never_reaches_a_receipt_raw():
 
 
 def test_an_own_line_merges_with_the_read_twins_never_replaces_it(records):
-    """Lens 2 N1: an own bearer line replaced the twin's `password` drop wholesale. The rule is
+    """An own bearer line replaced the twin's `password` drop wholesale. The rule is
     the union, MERGED IN THE BUILD: the twin's drops still withhold a mutation's echo, bearer
     comes from the own line. Planted through the real build, served through the real table."""
     key = ("pbs", "PUT", "/config/remote/{name}")
@@ -379,7 +380,7 @@ def test_the_ledger_fingerprints_the_record_fields_a_name_rule_cannot_see(monkey
     """A mutation's UNDO read-back and its arguments land in the ledger, which audit_entries
     hands the model. An ACME plugin's `data` is its DNS provider's API keys and is named like
     nothing secret: the name rule passed it raw on both halves until the record reached them."""
-    from proximo.core import arm as ag
+    from proximo.core.vendor import arm as ag
     monkeypatch.setattr(ag, "arm_state", lambda cfg=None: ag.ArmGateState(True, True, None))
     assert engine.ledgered({"data": "CF_Token=OLD"}) == {"data": "CF_Token=OLD"}   # the name rule alone
     before = {"plugin": "cf", "api": "cf", "data": "CF_Token=OLD"}
@@ -414,9 +415,9 @@ def test_the_rendered_cloud_init_hides_its_password_lines_and_keeps_the_rest():
 
 
 def test_a_mutation_that_echoes_its_resource_is_withheld_by_its_read(monkeypatch, tmp_path):
-    """PBS's PUT of an OpenID realm returns the realm config, client-key included (lens 1): the
+    """PBS's PUT of an OpenID realm returns the realm config, client-key included: the
     mutation's own response goes through its READ's line."""
-    from proximo.core import arm as ag
+    from proximo.core.vendor import arm as ag
     monkeypatch.setattr(ag, "arm_state", lambda cfg=None: ag.ArmGateState(True, True, None))
     cfg = _Cfg("pbs", "https://unreachable.invalid:8007/api2/json", "/dev/null",
                audit_log_path=str(tmp_path / "audit.log"))
@@ -442,13 +443,13 @@ def test_mask_userinfo_splits_at_the_last_at(text, want):
 
 
 @pytest.mark.parametrize("line, match", [
-    ('"pve:GET /nodes/{node}/not-a-thing" = { drop = ["password"], why = "an address nobody publishes [lens]" }',
+    ('"pve:GET /nodes/{node}/not-a-thing" = { drop = ["password"], why = "an address nobody publishes [review]" }',
      "secrets.toml names 1 key"),
-    ('"pve:POST /nodes/{node}/not-a-thing" = { args = ["password"], why = "a mutation nobody serves [lens]" }',
+    ('"pve:POST /nodes/{node}/not-a-thing" = { args = ["password"], why = "a mutation nobody serves [review]" }',
      "secrets.toml names arg-secret key"),
 ])
 def test_the_build_itself_refuses_an_inert_secret_line(records, line, match):
-    """Not the function: the BUILD. A lens found `build()` green with its `refuse_inert_secrets`
+    """Not the function: the BUILD. A review found `build()` green with its `refuse_inert_secrets`
     and `refuse_inert_arg_secrets` calls deleted, because every test drove the functions directly."""
     real = bj.read_inputs()[1]["secrets.toml"]
     with pytest.raises(ProximoError, match=match):

@@ -43,7 +43,7 @@ echo "== stderr =="
 cat "$ERR"
 
 # The real assertion: doctor's JSON report came out on stdout and names the
-# unreachable plane (the core doctor, src/proximo/core/doctor.py: the vendor's
+# unreachable plane (the core doctor, src/proximo/core/engine/doctor.py: the vendor's
 # own GET /version, failed with the connection error). The exit status is the
 # shell door's contract: 4 = a configured plane unreachable. Silence, a
 # traceback, or any other status means the binary did not do its job.

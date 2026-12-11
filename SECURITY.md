@@ -411,6 +411,23 @@ Addresses worth attention because they can carry attacker- or guest-controlled t
   **attacker-authored spam/phishing content**. Handing that straight to an agent's context
   is, by design, handing it adversarial input.
 
+**A hidden character in an answer is written as its code on every door.** A character that
+does not show on a screen (a direction override such as U+202E, a tag character, a zero-width
+or other format character, a line or paragraph separator, a control other than newline and
+tab) leaves the shell, MCP over stdio, MCP over HTTP, REST and A2A as its JSON escape
+(`\u202e`), in the text and in MCP's structured copy alike, so a reader of the transcript sees
+it. The string a client parses is the vendor's string: nothing is removed or replaced, and a
+value sent back is the one that was read. Visible text that is not ASCII is written as it is,
+except on the shell, which escapes every character that is not ASCII. A lone surrogate from the
+vendor (a character from U+D800 to U+DFFF with no partner) comes back on the shell, REST and A2A
+as its escape (`\ud800`) and is written to the ledger the same way; the MCP protocol's library
+cannot write one in a frame, and the call answers as an error that says so (when a confirmed
+call ran, the sentence says it ran, names its `intent` and says whether its outcome is in the
+ledger). A vendor's NaN or infinity is written by no door, and every door says so the same way.
+On A2A the exact answer is the `result` artifact's last part, `application/json` text; the
+`Struct` data part before it, where every number is a double, is sent only when it reaches a
+client as the same values.
+
 **This is a real frontier — not solved, but no longer unmitigated.** An opt-in **TAINT**
 control turns "an untrusted read happened" into something the engine can act on by
 construction:
@@ -493,7 +510,7 @@ access is broadest:
   guard — any allowlist bypass, a way to reach exec without the flag, or a call that lands on
   a node other than the one its path names, is high severity.
 - **The network doors (A2A, HTTP, and MCP-over-streamable-HTTP).** The three optional
-  network doors share one fail-closed perimeter (`proximo.core.perimeter.guard`): all refuse
+  network doors share one fail-closed perimeter (`proximo.core.doors.guard`): all refuse
   non-localhost binds without a bearer token, and all enforce a Host/DNS-rebind allowlist
   (`PROXIMO_A2A_ALLOWED_HOSTS` / `PROXIMO_HTTP_ALLOWED_HOSTS` /
   `PROXIMO_MCP_HTTP_ALLOWED_HOSTS`). All serve the six tools through the SAME engine the
@@ -504,18 +521,34 @@ access is broadest:
   itself with no adapter layer, returns the error detail at the *stdio* level. A bearer for
   the MCP-HTTP door therefore carries the same trust weight as local stdio access. The A2A
   door keeps no caller's message in a task. A failed call's error sentence is kept with its
-  task, and can quote what the caller sent. The door keeps a task only while its call runs
-  and, for a `returnImmediately` send, 60 seconds after. With `PROXIMO_CALLER_KEYS_DIR` each
-  verified caller reads only its own tasks. With a bare bearer every holder of the token is
-  one caller: one holder's calls can push out another holder's unread answers and fill every
-  place on the door. Per-caller fairness and per-caller reads need `PROXIMO_CALLER_KEYS_DIR`.
-  Even with badges, when the door is full a finished answer still in its 60 seconds can be
-  let go to make room, taken first from the caller holding the most places.
+  task, and can quote what the caller sent. An answer echoes the arguments the caller sent,
+  on A2A as on every door, and for a `returnImmediately` send that answer is kept with its
+  task for its 60 seconds. The door keeps a task only while its call runs and, for a
+  `returnImmediately` send, 60 seconds after. With `PROXIMO_CALLER_KEYS_DIR` each verified
+  caller reads only its own tasks. With a bare bearer every holder of the token is one
+  caller: any holder can read a kept task by its id, and one holder's calls can push out
+  another holder's unread answers and fill every place on the door. A kept answer holds the
+  caller's arguments, and a plan's `change`, whole at any length, in each of its parts (the
+  `application/json` text and, when sent, the data part), for its 60 seconds, so with a
+  bare bearer a secret put in an argument whose name is not a secret's is readable by any
+  holder who has the task id; `PROXIMO_CALLER_KEYS_DIR` closes it. Per-caller fairness and
+  per-caller reads need `PROXIMO_CALLER_KEYS_DIR`. Even with badges, when the door is full a
+  finished answer still in its 60 seconds can be let go to make room, taken first from the
+  caller holding the most places.
 - **Secret handling.** Proximo takes its tokens by path, never as a literal in a shell
   line. A path where a token, key, or other secret is logged, echoed into the audit ledger,
   or otherwise persisted in cleartext is in scope. At load time, every secret file
   referenced by path — the tokens, the PMG credential, the audit HMAC key, the bearer
   tokens, the A2A signing key — is refused if group/other can access it (`mode & 0o077`).
+  A door's own log (its stderr: a stdio client's log of the server, a network door's journal)
+  says that a call failed, which tool, and the type of what stopped it. On every record of the
+  MCP and A2A libraries, httpx and httpcore, and on the network doors' access log, it holds no
+  error text, argument, vendor's words or exception message; an access line keeps its status
+  and not its client address, method, path, query or HTTP version. A line another library writes is that library's own. Where the
+  vendor's words are handed back or kept (the reason for an error status, a task's exit text,
+  the text a ledger row keeps), a registered secret is withheld, and so is a URL's password
+  written as `scheme://user:password@host`; a password in any other form is shown
+  ([docs/known-issues.md](docs/known-issues.md) says which).
 - **Credentials in what a read returns.** Some published reads carry a credential in their
   response (a PMG fetchmail password, a PBS remote's password, an ACME plugin's DNS-provider
   keys, an SDN lock token). `records/secrets.toml` names each such address and

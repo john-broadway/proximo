@@ -2,7 +2,7 @@
 # published address whose RESPONSE carries guest- or externally-authored bytes an attacker can
 # shape: guest shell and log output, quarantined mail, free-text config fields, daemon
 # self-reports, wire-learned routes. The engine marks the session tainted when it serves one
-# of these (PROXIMO_TAINT_TRACK and the couplings, off by default, `proximo.core.spine`), and
+# of these (PROXIMO_TAINT_TRACK and the couplings, off by default, `proximo.core.engine.spine`), and
 # tests/test_taint_record.py guards each line: a live published address, a justification that
 # is never blank, no shorthand, and the exact count.
 #

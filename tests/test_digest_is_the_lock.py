@@ -16,8 +16,9 @@ import os
 import httpx
 import pytest
 
-from proximo.core import engine, spine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 from test_core_undo import QEMU, QEMU_PATH, Wire, _tiered, _wire
 
 PUT = "/nodes/{node}/qemu/{vmid}/config"
@@ -94,7 +95,8 @@ def test_a_row_that_publishes_no_digest_parameter_gets_none_even_when_the_record
 def test_a_record_the_door_cannot_show_whole_lends_no_lock(box, monkeypatch):
     big = {**QEMU, "description": "n" * (spine.UNDO_MAX_BYTES + 1)}
     w, plan = _plan(box, monkeypatch, {"memory": "8192"}, big)
-    assert "digest" not in plan["arguments"] and "over the door's cap" in plan["current"]["why"]
+    assert "digest" not in plan["arguments"]
+    assert {k: v for k, v in plan["current"].items() if k not in ("untrusted", "channel")} == big   # the record whole
     engine.execute(_row(), {"memory": "8192"}, cfg=box, path=QEMU_PATH)
     assert w.mutations() == [("PUT", QEMU_PATH, {"memory": "8192"})]      # nothing invented at the write either
 
@@ -152,13 +154,13 @@ def test_a_grant_for_one_version_does_not_write_another(box, monkeypatch, tmp_pa
     assert [m[2]["digest"] for m in w.mutations()] == [QEMU["digest"]]  # the approved version went, and only it
 
 
-# --- the lens (2026-11-05): the verdict is judged on the id it shows, and the lock is shown whole --------
+# --- the verdict is judged on the id it shows, and the lock is shown whole --------
 
 SHA256 = "f" * 64
 
 
 def test_the_plan_is_judged_on_the_same_id_it_shows(box, monkeypatch, tmp_path):
-    """Lens, BLOCKING: `govern` looked the grant up on the digest-less id, and the plan then showed the
+    """LOCKING: `govern` looked the grant up on the digest-less id, and the plan then showed the
     locked id with that verdict: its reason named one grant path, `consent_id` another; a grant at the
     shown id left the plan refused, a grant at the plain id let the call go with no binding at all."""
     grants = tmp_path / "grants"
@@ -178,7 +180,7 @@ def test_the_plan_is_judged_on_the_same_id_it_shows(box, monkeypatch, tmp_path):
 
 
 def test_a_sha256_digest_is_shown_whole_to_the_model_so_the_plan_can_be_replayed(box, monkeypatch, tmp_path):
-    """Lens, MAJOR: PBS and PDM digests are 64 hex chars, over the model view's short-value cut, so the
+    """AJOR: PBS and PDM digests are 64 hex chars, over the model view's short-value cut, so the
     model saw `[64 chars sha256:...]` and replayed the placeholder as the digest. The lock is shown whole."""
     grants = tmp_path / "grants"
     grants.mkdir()
@@ -192,9 +194,9 @@ def test_a_sha256_digest_is_shown_whole_to_the_model_so_the_plan_can_be_replayed
 
 
 def test_the_lock_is_shown_even_when_the_arguments_are_more_than_the_model_view_names(box, monkeypatch):
-    many = {f"description{i:02d}": "x" for i in range(engine.NAMES_SHOWN)}        # NAMES_SHOWN names already
+    many = {f"description{i:02d}": "x" for i in range(48)}             # the 48 names a model's plan once showed
     _, plan = _plan(box, monkeypatch, {**many, "memory": "8192"}, {**QEMU, "digest": SHA256})
-    assert plan["arguments"]["digest"] == SHA256 and plan.get("arguments_more")
+    assert plan["arguments"] == {**many, "memory": "8192", "digest": SHA256}     # every argument, whole
 
 
 def test_the_second_govern_keeps_the_taint_verdict_of_the_first(box, monkeypatch, tmp_path):
@@ -222,7 +224,7 @@ def test_the_second_govern_keeps_the_taint_verdict_of_the_first(box, monkeypatch
 
 
 def test_a_pbs_datastore_write_carries_its_64_character_digest_whole(box, monkeypatch):
-    from proximo.core import wire
+    from proximo.core.vendor import wire
     pbs = wire.Plane("pbs", "https://pbs.invalid:8007/api2/json", box.token_path)
     row = _tiered("pbs", "PUT", "/config/datastore/{name}")
     assert "digest" in row.params and row.params["digest"]["type"] == "string"
@@ -284,10 +286,10 @@ def test_a_pbs_record_whose_digest_rides_beside_it_still_lends_the_lock(box, mon
 
 
 def test_a_delete_back_under_consent_replays_the_plan_it_was_granted(box, monkeypatch, tmp_path):
-    """Lens, then the lab: a PBS or PDM token read carries a digest (beside the record), and the token
+    """Then the lab: a PBS or PDM token read carries a digest (beside the record), and the token
     DELETE accepts one. Undo's delete-back planned with no arguments, so the grant was for an id with the
     digest, and then executed with none: refused. It now plans again and acts on that plan."""
-    from proximo.core import undo
+    from proximo.core.engine import undo
     from test_core_undo import CreateWire, _status_error
     grants = tmp_path / "grants"
     grants.mkdir()

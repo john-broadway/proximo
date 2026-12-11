@@ -14,8 +14,9 @@ import os
 
 import pytest
 
-from proximo.core import engine, spine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 
 @pytest.fixture
@@ -113,7 +114,7 @@ def test_an_api_error_from_the_poll_still_raises(monkeypatch):
     ("UPID:pbs-a:00001B2C:0000000A:00000001:68DA0000:backup:store:root@pam:", "pbs-a"),
     ("UPID:pmg1:00001B2C:0D3E4F50:68DA0000:pmgbackup::root@pam:", "pmg1"),
     ("pve:lab!UPID:pve1:000A1B2C:0D3E4F50:68DA0000:qmstart:100:root@pam:", "pve1"),   # PDM's remote form
-    ("UPID:pve1:000A1B2C:0D3E4F50:68DA0000:qmstart:100:root@pam!proximo:", "pve1"),   # a token's own ! (lens 5)
+    ("UPID:pve1:000A1B2C:0D3E4F50:68DA0000:qmstart:100:root@pam!proximo:", "pve1"),   # a token's own !
     ("pve:lab!UPID:pve1:000A1B2C:0D3E4F50:68DA0000:qmstart:100:root@pam!tok:", "pve1"),
     ("UPID:pbs-a:00001B2C:0000000A:00000001:68DA0000:backup:store\\x3ahost\\x2fvm\\x2f100:root@pam:",
      "pbs-a"),                                                                        # PBS escapes
@@ -131,7 +132,7 @@ def test_upid_node_reads_the_node_from_a_upid_and_nothing_else(upid, node):
 
 def test_a_task_backed_mutation_reports_finished_and_polls_the_node_the_upid_names(armed, monkeypatch):
     # The UPID names a node the path does not (a cluster call's task runs where the vendor says):
-    # with both `pve1` this test could not tell the UPID's node from the path's (lens 3 F6).
+    # with both `pve1` this test could not tell the UPID's node from the path's.
     upid = UPID.replace("UPID:pve1:", "UPID:pve2:")
     cfg, _, _ = armed
     _no_sleep(monkeypatch)
@@ -151,7 +152,7 @@ def test_a_task_backed_mutation_reports_finished_and_polls_the_node_the_upid_nam
     assert task["detail"]["intent"] == rows[0]["detail"]["intent"]   # the same intent closes it
 
 
-def test_a_failed_task_is_a_result_with_its_reason_scrubbed_on_the_ledger(armed, monkeypatch):
+def test_a_failed_task_is_a_result_with_the_vendors_reason_on_the_ledger(armed, monkeypatch):
     cfg, _, _ = armed
     _no_sleep(monkeypatch)
     reason = "unable to start: storage 'https://pve.example.invalid:8006/x' at 192.0.2.7:8007 is down"
@@ -159,11 +160,10 @@ def test_a_failed_task_is_a_result_with_its_reason_scrubbed_on_the_ledger(armed,
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     out = engine.execute(_start_row(monkeypatch), {}, cfg=cfg, path=CFG_PATH, wait=30)
     assert out["task"]["succeeded"] is False and out["task"]["finished"] is True
-    assert "unable to start" in out["task"]["exitstatus"]
+    assert out["task"]["exitstatus"] == reason                               # the vendor's words, as sent
     row = [r for r in _rows() if r["action"] == "core.task"][-1]
     assert row["outcome"] == "failed"
-    text = json.dumps(row)
-    assert "unable to start" in text and "pve.example.invalid" not in text and "192.0.2.7" not in text
+    assert row["detail"]["exitstatus"] == reason
 
 
 def test_a_timed_out_wait_is_a_result_and_a_row(armed, monkeypatch):
@@ -218,7 +218,7 @@ def test_a_task_id_that_is_not_a_upid_shape_is_reported_and_never_polled(armed, 
 
 def test_a_token_started_task_is_polled(armed, monkeypatch):
     """The core authenticates by token, so the vendor's UPID ends `root@pam!proximo:`; splitting
-    on `!` for PDM's prefix read every such task as no task and receipted it ok (lens 5)."""
+    on `!` for PDM's prefix read every such task as no task and receipted it ok."""
     cfg, _, _ = armed
     _no_sleep(monkeypatch)
     tok_upid = "UPID:pve1:000A1B2C:0D3E4F50:68DA0000:qmstart:100:root@pam!proximo:"
@@ -247,7 +247,7 @@ def test_a_pbs_task_with_escapes_in_its_worker_id_is_polled(armed, monkeypatch, 
 
 def test_a_poll_that_fails_is_receipted_and_the_id_still_comes_back(armed, monkeypatch):
     """The vendor accepted the work; a poll failure must not turn into an exception that loses
-    the id (a caller would fire it again) or into a wire failure with no row (lens 5)."""
+    the id (a caller would fire it again) or into a wire failure with no row."""
     import httpx
     cfg, _, _ = armed
     _no_sleep(monkeypatch)
@@ -274,23 +274,25 @@ def test_a_poll_that_fails_is_receipted_and_the_id_still_comes_back(armed, monke
     assert rows[-1]["detail"]["upid"] == UPID and "pve.example.invalid" not in json.dumps(rows)
 
 
-def test_the_answers_exit_text_is_scrubbed_and_bounded_like_the_ledgers(armed, monkeypatch):
+def test_the_exit_text_is_whole_in_the_answer_and_the_ledger_with_its_secret_redacted(armed, monkeypatch):
     cfg, _, _ = armed
     _no_sleep(monkeypatch)
-    from proximo.core.secretfile import register_secret
+    from proximo.core.engine.secretfile import register_secret
     register_secret("hunter2-shape-secret")
     reason = "failed: token hunter2-shape-secret at https://pve.example.invalid:8006/x " + "A" * 5000
     w = Sequence(polls=[{"status": "stopped", "exitstatus": reason}])
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     out = engine.execute(_start_row(monkeypatch), {}, cfg=cfg, path=CFG_PATH, wait=30)
-    text = out["task"]["exitstatus"]
-    assert text.startswith("failed:") and "hunter2-shape-secret" not in text
-    assert "pve.example.invalid" not in text and len(text) <= 400
+    given = reason.replace("hunter2-shape-secret", "<redacted>")             # the one value removed
+    assert out["task"]["exitstatus"] == given                                 # whole, uncut
+    kept = [r for r in _rows() if r["action"] == "core.task"][-1]["detail"]["exitstatus"]
+    assert kept == given                                                      # whole on the receipt too
+    assert "https://pve.example.invalid:8006/x" in kept and len(kept) > 5000  # the URL stands, nothing is cut
 
 
-def test_an_unshaped_id_lands_on_the_row_scrubbed_and_bounded(armed, monkeypatch):
-    """The path built for odd vendor bytes wrote them raw into the hash chain (lens 6)."""
-    from proximo.core.secretfile import register_secret
+def test_an_unshaped_id_lands_on_the_row_whole_with_its_secret_redacted(armed, monkeypatch):
+    """The path built for odd vendor bytes wrote them raw into the hash chain, secret and all."""
+    from proximo.core.engine.secretfile import register_secret
     cfg, _, _ = armed
     register_secret("hunter2-shape-secret")
     odd = "UPID: hunter2-shape-secret at https://pve.example.invalid:8006/x " + "A" * 20000
@@ -298,9 +300,9 @@ def test_an_unshaped_id_lands_on_the_row_scrubbed_and_bounded(armed, monkeypatch
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     out = engine.execute(_start_row(monkeypatch), {}, cfg=cfg, path=CFG_PATH, wait=30)
     raw = open(os.environ["PROXIMO_AUDIT_LOG"], encoding="utf-8").read()
-    assert "hunter2-shape-secret" not in raw and "pve.example.invalid" not in raw and len(raw) < 3000
+    assert "hunter2-shape-secret" not in raw
     row = [r for r in _rows() if r["outcome"] == "submitted"][-1]
-    assert row["detail"]["upid"].startswith("UPID:") and len(row["detail"]["upid"]) <= 400
+    assert row["detail"]["upid"] == odd.replace("hunter2-shape-secret", "<redacted>")    # the vendor's words, whole
     assert out["task"]["upid"] == row["detail"]["upid"] and out["task"]["polls"] == 0
 
 
@@ -326,8 +328,8 @@ def test_a_failed_poll_carries_the_last_status_it_saw(armed, monkeypatch):
 
 def test_the_undo_capture_does_not_close_a_twins_executing_row_either(armed, monkeypatch):
     """Same class as the wait's receipt: the UNDO capture is written BEFORE its own executing
-    row, so a twin's capture popped a stranded first executing (lens 6, pre-existing)."""
-    from proximo.core.ledger import in_flight
+    row, so a twin's capture popped a stranded first executing."""
+    from proximo.core.engine.ledger import in_flight
     cfg, _, _ = armed
     w = Sequence(answer=None)
     w.call = lambda m, p, params=None: {"memory": "1"} if m == "GET" else None
@@ -343,8 +345,8 @@ def test_the_undo_capture_does_not_close_a_twins_executing_row_either(armed, mon
 
 def test_the_waits_receipt_does_not_close_a_twins_executing_row(armed, monkeypatch):
     """Three rows per intent now (executing, submitted, core.task): `in_flight` closed the most
-    recent open executing on ANY later row, so a twin's stranded executing vanished (lens 5)."""
-    from proximo.core.ledger import in_flight
+    recent open executing on ANY later row, so a twin's stranded executing vanished."""
+    from proximo.core.engine.ledger import in_flight
     cfg, _, _ = armed
     _no_sleep(monkeypatch)
     w = Sequence(polls=[{"status": "stopped", "exitstatus": "OK"}])

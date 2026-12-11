@@ -12,8 +12,9 @@ import re
 
 import pytest
 
-from proximo.core import engine, mint
 from proximo.core.doors import cli
+from proximo.core.engine import engine
+from proximo.core.vendor import mint
 
 ALL = mint.PRODUCTS
 SCOPED = ("pve", "pbs", "pdm")
@@ -84,7 +85,7 @@ def test_every_scope_is_granted_and_nothing_else(product):
 @pytest.mark.parametrize("product,both", [("pve", True), ("pdm", True), ("pbs", True)])
 def test_privsep_planes_grant_the_token_and_the_user(product, both):
     """Every token plane is user ∩ token. PBS has no privsep TOGGLE, which 0.44's recipe (and
-    this test, until the lens) read as no intersection: on a live PBS a token-only grant answered
+    this test, until the review) read as no intersection: on a live PBS a token-only grant answered
     "permission check failed" (2026-06-15)."""
     r = mint.build_recipe(product, write=True, scope=["/vms/101"])
     grant = "\n".join(_step(r, "grant")["commands"])
@@ -164,7 +165,7 @@ def test_pmg_read_and_write_are_two_users_in_credential_files():
 
 @pytest.mark.parametrize("product", ALL)
 def test_the_base_url_is_the_name_the_wire_reads(product, monkeypatch):
-    from proximo.core import wire
+    from proximo.core.vendor import wire
     line = next(c for c in _step(mint.build_recipe(product), "wire")["commands"] if "BASE_URL=" in c)
     name, _, value = line.removeprefix("export ").partition("=")
     monkeypatch.setenv(name, value)
@@ -274,7 +275,7 @@ def test_the_core_door_json_is_only_json(capsys):
 ])
 def test_every_typed_value_is_held_to_a_shape_a_shell_cannot_misread(flag, value):
     """Only --scope was checked; --user, --token-name and --token-file rode into `pvesh`,
-    `generate-token`, a `python3 -c '...'` string and a redirect unvalidated (lens 2026-10-05)."""
+    `generate-token`, a `python3 -c '...'` string and a redirect unvalidated."""
     with pytest.raises(ValueError, match="printed into a shell command"):
         mint.build_recipe("pbs", write=True, scope=["/datastore/x"], **{flag: value})
 
@@ -328,7 +329,7 @@ def test_the_secret_has_a_directory_a_umask_and_an_emptiness_check(product):
 def test_the_secrets_directory_is_made_when_missing_and_left_alone_when_present(product, tmp_path):
     """DRIVEN: the printed line, run with $HOME in a scratch dir. `install -d -m 700 "$(dirname F)"`
     RE-MODES a directory that already exists: `--token-file /tmp/x.token` as root turned /tmp from
-    1777 to 700 and broke the box (lens, 2026-10-06). Made when missing, 0700; present, untouched."""
+    1777 to 700 and broke the box. Made when missing, 0700; present, untouched."""
     import os
     _, _, line = _mkdir_line(product)
     env = {**os.environ, "HOME": str(tmp_path)}
@@ -355,7 +356,7 @@ def test_the_pdm_password_prompt_reads_the_terminal_not_the_scripts_stdin():
 
 @pytest.mark.parametrize("listed,rc", [(True, 0), (False, 1)])
 def test_the_pbs_user_check_exits_zero_only_when_the_user_is_listed(listed, rc):
-    """DRIVEN, not grepped (lens, 2026-10-06: a grep let `u["user"]` and an inverted exit live):
+    """DRIVEN, not grepped (a grep let `u["user"]` and an inverted exit live):
     the printed `python3 -c` is fed a user list with and without the user. The list shape is the
     vendor's published one for GET /access/users, an array of objects keyed `userid`; the CLI's
     JSON output has not been captured live."""
@@ -414,14 +415,14 @@ def test_the_printed_capture_writes_the_token_line_from_the_vendors_real_output(
 # --- the token file: a place root's `>` may write ----------------------------------------------
 
 @pytest.mark.parametrize("value", [
-    "/etc/shadow",            # the lens's own example: root's `> /etc/shadow` truncates it
+    "/etc/shadow",            # the review's own example: root's `> /etc/shadow` truncates it
     "/proc/1/mem", "/usr/bin/env", "/var/lib/proximo/x.token", "/dev/sda", "/boot/x.token",
     "/ETC/x.token",           # a case-insensitive filesystem reads it as /etc
     "/vmlinuz", "/initrd.img", "/x.token",   # a file at the root: Debian's kernel symlinks live there
 ])
 def test_a_token_file_under_a_system_directory_is_refused(value):
     """`_FILE` admitted any absolute path, so `--token-file /etc/shadow` printed a recipe whose
-    `> /etc/shadow` runs as root and truncates it (lens 2026-10-06, MINOR, named since on every
+    `> /etc/shadow` runs as root and truncates it (named since on every
     wrap). The file goes under $HOME or a data directory; the system's own trees are refused."""
     with pytest.raises(ValueError, match="system directory"):
         mint.build_recipe("pve", write=True, scope=["/"], token_file=value)
@@ -447,13 +448,13 @@ def test_a_token_file_is_home_relative_or_absolute_with_plain_segments(value):
 ])
 def test_a_plain_token_file_is_accepted_as_typed(value):
     """`$HOME/etc` is the operator's own directory: the system-tree rule reads absolute paths only
-    (lens 2026-10-16: the first cut took index 1 of `$HOME/etc/x` too and refused it)."""
+    (the first cut took index 1 of `$HOME/etc/x` too and refused it)."""
     assert mint.build_recipe("pve", write=True, scope=["/"], token_file=value)["token_file"] == value
 
 
 @pytest.mark.parametrize("value", ["/home/ops/.ssh/authorized_keys", "$HOME/.ssh/x.token", "/srv/a/.ssh/b"])
 def test_a_token_file_under_a_ssh_directory_is_refused(value):
-    """`> ~/.ssh/authorized_keys` as root is a lockout, not a token (lens 2026-10-16)."""
+    """`> ~/.ssh/authorized_keys` as root is a lockout, not a token."""
     with pytest.raises(ValueError, match=r"\.ssh"):
         mint.build_recipe("pve", write=True, scope=["/"], token_file=value)
 
@@ -484,7 +485,7 @@ def test_a_pool_scope_also_grants_audit_on_the_pool_to_the_user_and_the_write_to
 
 @pytest.mark.parametrize("path", ["/vms/101", "/pools/lab", "/poolx", "/storage/pool"])
 def test_a_scope_that_is_not_a_pool_grants_no_audit_line(path):
-    """Lens: `startswith("/pool")` passed every test; a look-alike is not a pool."""
+    """`startswith("/pool")` passed every test; a look-alike is not a pool."""
     g = _pve_grant([path])
     assert not any("PVEAuditor" in c for c in g["commands"]) and len(g["commands"]) == 2
     assert "Pool.Audit" not in " ".join(g["notes"])
@@ -515,7 +516,7 @@ def test_a_pve_write_recipe_says_what_a_clone_needs_beyond_the_scope():
 
 
 def test_the_read_recipe_and_the_other_planes_are_unchanged_by_the_pool_rule():
-    # lens: the read recipe at its default scope `/` had no pool to leak onto; scope it to one
+    # the read recipe at its default scope `/` had no pool to leak onto; scope it to one
     g = _step(mint.build_recipe("pve", scope=["/pool/lab"]), "grant")
     assert g["commands"] == ["pveum acl modify /pool/lab --tokens 'proximo@pve!read' --roles PVEAuditor",
                              "pveum acl modify /pool/lab --users 'proximo@pve' --roles PVEAuditor"]

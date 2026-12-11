@@ -15,8 +15,8 @@ import sys
 
 import pytest
 
-from proximo.core import engine
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
 from test_tiers_harvest import HARVESTED, bj  # one loader for the record, the build's
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 #: The held lines: 17 login-ticket addresses (the door would log in with a password the caller
 #: supplies and hand back a credential usable OUTSIDE the door) + the PVE `execute` batch door
 #: (inner calls never pass through resolve, tier, forbid or scope) + 2 whose ANSWER is a secret
-#: set for someone who is not the caller (lens 1 B1: PDM's auto-install answer file with a root
+#: set for someone who is not the caller (PDM's auto-install answer file with a root
 #: password in it; PVE's internal-use node add, which answers the corosync authkey). A line added
 #: or withdrawn moves this pin on purpose; opening one is John's word by name.
 EXACT_HELD = 20
@@ -34,7 +34,7 @@ EXACT_HELD = 20
 def _mutations():
     """Every mutation the engine may open: ungated, or gated on an opt-in lane (the guest agent,
     the container and node shell). A hard-gated byte stream or a tunnel is refused before any
-    tier is read, so a line on one is inert and the record refuses it (lens 1 N6: the first
+    tier is read, so a line on one is inert and the record refuses it (the first
     version filtered `not r.gate` and would have let an untiered agent mutation through)."""
     return [r for r in engine.table().values()
             if not r.excluded and r.access == engine.MUTATE
@@ -58,7 +58,7 @@ def test_the_held_record_is_exact_and_names_only_live_mutations():
 
 @pytest.fixture
 def armed(monkeypatch):
-    from proximo.core import arm as ag
+    from proximo.core.vendor import arm as ag
     monkeypatch.setattr(ag, "arm_state", lambda cfg=None: ag.ArmGateState(True, True, None))
 
 
@@ -124,7 +124,7 @@ def test_a_held_line_for_an_address_the_door_never_serves_is_refused_at_load(mon
 
 
 def test_a_plan_of_a_held_address_reads_no_live_state(armed):
-    """Lens 1 N5: the plan of a held login address went looking for a credential to read its GET
+    """The plan of a held login address went looking for a credential to read its GET
     twin. The plan's answer is the sentence; nothing is dialled for a call that will not run."""
     out = engine.plan(engine.resolve("pve", "POST", "/access/ticket"), {}, path="/access/ticket")
     assert out["needs"] == "held" and "current" not in out
@@ -132,7 +132,7 @@ def test_a_plan_of_a_held_address_reads_no_live_state(armed):
 
 @pytest.mark.parametrize("product,method,path,field", [
     ("pve", "POST", "/access/users/{userid}/token/{tokenid}", "value"),
-    ("pve", "PUT", "/access/users/{userid}/token/{tokenid}", "value"),       # regenerate (lens 2)
+    ("pve", "PUT", "/access/users/{userid}/token/{tokenid}", "value"),       # regenerate
     ("pbs", "PUT", "/access/users/{userid}/token/{token-name}", "secret"),
     ("pdm", "POST", "/auto-install/tokens", "secret"),
     ("pdm", "POST", "/access/tfa/{userid}", "recovery"),
@@ -140,7 +140,7 @@ def test_a_plan_of_a_held_address_reads_no_live_state(armed):
     ("pve", "POST", "/storage", "encryption-key"),
 ])
 def test_a_token_mint_answers_its_secret_once_labelled_as_a_credential(product, method, path, field):
-    """Lens 1 B1: a mutation whose ANSWER carries a one-time secret its read twin never shows. Its
+    """A mutation whose ANSWER carries a one-time secret its read twin never shows. Its
     own line governs the answer: served whole to the caller who asked, labelled, and `ledgered`
     fingerprints the whole answer so no receipt ever holds it."""
     row = engine.resolve(product, method, path)
@@ -152,7 +152,7 @@ def test_a_token_mint_answers_its_secret_once_labelled_as_a_credential(product, 
 
 
 def test_a_create_that_mints_and_echoes_serves_the_mint_and_withholds_the_echo():
-    """Lens 2 B2: the prepared answer file MINTS its installer token (the caller never held the
+    """The prepared answer file MINTS its installer token (the caller never held the
     secret) and echoes the hashed root password and subscription key the caller sent."""
     row = engine.resolve("pdm", "POST", "/auto-install/prepared")
     out = engine._envelope(row, row.path, {"id": "p", "token": {"secret": "S1"}, "root-password-hashed": "H1",

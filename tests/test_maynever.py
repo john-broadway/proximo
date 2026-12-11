@@ -1,4 +1,4 @@
-"""The may/never map, step 2: the vendor's rule read against what a token holds (core/maynever.py).
+"""The may/never map, step 2: the vendor's rule read against what a token holds (core/vendor/maynever.py).
 
 Synthetic holdings only: this repo is public, and the evaluator's truth is the vendor's rule plus a
 per-path answer, which a dict stands in for exactly.
@@ -14,14 +14,14 @@ import pathlib
 
 import pytest
 
-from proximo.core import apitree, maynever
-from proximo.core.maynever import FILTERED, MAY, NEVER, UNKNOWN, WORDS
+from proximo.core.vendor import apitree, maynever
+from proximo.core.vendor.maynever import FILTERED, MAY, NEVER, UNKNOWN, WORDS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def _answer(*a, wire="http", **k):
-    """`wire` is required by the module (lens 2); the vendor's lane unless a test says otherwise."""
+    """`wire` is required by the module; the vendor's lane unless a test says otherwise."""
     return maynever.answer(*a, wire=wire, **k)
 
 
@@ -49,10 +49,10 @@ OR = {MAY: 0, UNKNOWN: 1, WORDS: 2, NEVER: 3}
 @pytest.mark.parametrize("head, rank", [("and", AND), ("or", OR)])
 @pytest.mark.parametrize("a, b", list(itertools.product(LEAF, repeat=2)))
 def test_every_cell_of_the_three_valued_tables(head, rank, a, b):
-    """Lens-proofing the prototype's flaw: it read an unknown head as None and then ran all()/any()
+    """Pinning the prototype's flaw: it read an unknown head as None and then ran all()/any()
     over it, so and(may, words) came out never."""
     got = _answer({"check": [head, LEAF[a], LEAF[b]]}, "pve", "GET", {}, HELD)
-    # Lens 5: the vendor reads `or` left to right, and its own rule (LEAF[WORDS] is userid-param) can
+    # the vendor reads `or` left to right, and its own rule (LEAF[WORDS] is userid-param) can
     # refuse outright before a later part runs: nothing after it may lift the answer to MAY.
     want = WORDS if (head, a, b) == ("or", WORDS, MAY) else min((a, b), key=rank.get)
     assert got.verdict == want, got
@@ -171,22 +171,6 @@ def test_a_deeper_acl_that_takes_a_grant_away_is_never():
 
 
 # ---- bounded, as everything a door echoes --------------------------------------------------------
-
-def test_the_why_is_bounded_in_bytes_whatever_the_vendor_or_the_caller_says():
-    long = "é" * 5_000
-    got = _answer({"user": "all", "description": long}, "pve", "GET", {}, HELD)
-    assert len(got.why.encode()) <= maynever.WHY_BYTES
-    rule = {"check": ["and"] + [["perm", "/pool/{pool}", [f"P.{i}" * 30]] for i in range(20)]}
-    got = _answer(rule, "pve", "GET", {"pool": "p" * 400}, _at({}))
-    assert got.verdict == NEVER and len(got.why.encode()) <= maynever.WHY_BYTES
-
-
-def test_the_bounds_are_pinned_and_one_piece_is_bounded_alone():
-    """Lens 1: the byte test compared against WHY_BYTES itself, and no test bound a single piece."""
-    assert (maynever.PIECE_BYTES, maynever.WHY_BYTES) == (64, 480)
-    got = _answer({"check": ["perm", "/", ["P" * 1000]]}, "pve", "GET", {}, _at({}))
-    priv, _, where = got.why.rpartition(" on ")
-    assert where == "/" and len(priv.encode()) <= 64 and priv.startswith("PPP"), got
 
 
 # ---- the whole shipped PVE table -----------------------------------------------------------------
@@ -324,7 +308,7 @@ def test_the_vendors_answer_is_read_whatever_the_propagate_flag(tmp_path):
 
 def test_the_reader_goes_through_the_engine_receipted(monkeypatch, tmp_path):
     """The default read is one governed `GET /access/permissions?path=` (evaluating, fields=all)."""
-    from proximo.core import engine
+    from proximo.core.engine import engine
     seen = {}
 
     def execute(row, args, **kw):
@@ -344,17 +328,17 @@ def test_the_reader_goes_through_the_engine_receipted(monkeypatch, tmp_path):
 def test_the_map_imports_no_gate():
     """A NEVER still sends: the vendor's 403 is the lock. The module may reach the wire only through
     the engine's read, never a gate or a door."""
-    tree = ast.parse((ROOT / "src" / "proximo" / "core" / "maynever.py").read_text())
+    tree = ast.parse((ROOT / "src" / "proximo" / "core" / "vendor" / "maynever.py").read_text())
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("proximo"):
             names |= {f"{node.module}.{a.name}" for a in node.names}
         elif isinstance(node, ast.Import):
             names |= {a.name for a in node.names if a.name.startswith("proximo")}
-    assert names == {"proximo.core.rawdoor", "proximo.core.engine", "proximo.core.apitree"}, names
+    assert names == {"proximo.core.engine.rawdoor", "proximo.core.engine.engine", "proximo.core.vendor.apitree"}, names
 
 
-# ---- lens 1 on 21eefb7 ---------------------------------------------------------------------------
+# ---- ---------------------------------------------------------------------------
 
 def test_the_why_of_a_mixed_and_or_names_only_the_deciding_parts():
     got = _answer({"check": ["and", LEAF[WORDS], LEAF[NEVER]]}, "pve", "GET", {}, HELD)
@@ -371,7 +355,7 @@ def test_a_value_with_slashes_is_filled_as_its_segments():
 
 
 def test_a_row_on_proximos_own_lane_is_words_not_the_vendors_never():
-    """Lens 1: the ssh-lane rows carry no vendor rule, which read as "root@pam only"."""
+    """The ssh-lane rows carry no vendor rule, which read as "root@pam only"."""
     got = _answer(None, "pve", "POST", {}, HELD, wire="ssh")
     assert got.verdict == WORDS and "own lane" in got.why, got
 
@@ -393,7 +377,7 @@ def test_a_malformed_rule_is_words_never_a_raise(rule):
 
 
 def test_filtered_is_the_vendors_cut_list_wording_only():
-    """Lens 1: 22 reads whose words state a requirement (and 403) were filtered. Measured 2026-11-02."""
+    """22 reads whose words state a requirement (and 403) were filtered. Measured 2026-11-02."""
     rows = [r for r in _pve_rows() if r["method"] == "GET" and r["permissions"]
             and r["permissions"].get("user") == "all" and r["permissions"].get("description")]
     got = {r["path"]: _answer(r["permissions"], "pve", "GET", _rule_fill(r), HELD).verdict for r in rows}
@@ -406,7 +390,7 @@ def test_filtered_is_the_vendors_cut_list_wording_only():
 
 
 def test_the_whole_table_asks_only_filled_clean_paths():
-    """Lens 1: every whole-table holdings ignored its argument; `{route-map-id}` must fill too."""
+    """Every whole-table holdings ignored its argument; `{route-map-id}` must fill too."""
     asked = set()
     for r in _pve_rows():
         _answer(r["permissions"], "pve", r["method"], _rule_fill(r), lambda p: asked.add(p) or frozenset())
@@ -427,7 +411,7 @@ def test_an_answer_is_reused_only_until_it_is_old(tmp_path):
 
 
 def test_a_failed_read_is_never_an_answer_and_stops_this_holdings(tmp_path):
-    """Lens 3s1: a box that is down cost one timeout per path, and the same path twice. After one failure
+    """A box that is down cost one timeout per path, and the same path twice. After one failure
     this Holdings asks nothing more (every path unknown); the failure is never kept as an answer, so the
     next question (a new Holdings) asks again."""
     answers = [RuntimeError("timeout"), {"/": {"A": 1}}]
@@ -446,7 +430,7 @@ def test_an_answer_that_is_not_the_vendors_shape_does_not_stop_the_holdings(tmp_
 
 
 def test_the_map_never_changes_a_rule_it_reads():
-    """Lens 3s1: the table's rule is a plain mutable value on a cached Row; the map, its only reader,
+    """The table's rule is a plain mutable value on a cached Row; the map, its only reader,
     must leave every one of them as it found it."""
     import copy
     for r in _pve_rows():
@@ -456,7 +440,7 @@ def test_the_map_never_changes_a_rule_it_reads():
 
 
 def test_the_bytes_asked_about_are_the_bytes_sent_whatever_the_file_does_meanwhile(tmp_path):
-    """Lens 1 and 2: an arm (A->B) or an arm and a disarm (A->B->A) inside one read cached the write
+    """An arm (A->B) or an arm and a disarm (A->B->A) inside one read cached the write
     token's holdings under the read token's key, because the wire re-reads its file per request. The
     read now sends the bytes the answer is keyed on."""
     tok = tmp_path / "token"
@@ -476,7 +460,7 @@ def test_the_bytes_asked_about_are_the_bytes_sent_whatever_the_file_does_meanwhi
 
 
 def test_the_default_read_sends_a_private_copy_of_the_bytes_and_removes_it(monkeypatch, tmp_path):
-    from proximo.core import engine
+    from proximo.core.engine import engine
     seen = {}
 
     def execute(row, args, **kw):
@@ -546,7 +530,7 @@ def test_a_plane_with_no_token_path_holds_nothing_known():
 
 
 def test_the_read_sends_the_bytes_the_key_was_made_of_not_the_files_bytes_now(tmp_path):
-    """Lens 2 mutant: reading the file again for the send passed every test; the file is made to
+    """Reading the file again for the send passed every test; the file is made to
     differ from the bytes `at` read, and the send must be the bytes read."""
     tok = tmp_path / "token"
     tok.write_bytes(b"armed")
@@ -557,11 +541,11 @@ def test_the_read_sends_the_bytes_the_key_was_made_of_not_the_files_bytes_now(tm
     assert sent == [b"read"]
 
 
-# ---- lens 3 on ba30720: the real reader, guarded ------------------------------------------------
+# ---- the real reader, guarded ------------------------------------------------
 
 def _staging_execute(monkeypatch, effect=None):
     """engine.execute replaced: records the staged copy's bytes and where it was, then `effect`."""
-    from proximo.core import engine
+    from proximo.core.engine import engine
     seen = {}
 
     def execute(row, args, **kw):
@@ -575,7 +559,7 @@ def _staging_execute(monkeypatch, effect=None):
 
 
 def test_the_real_reader_sends_the_bytes_read_not_the_files_bytes_now(monkeypatch, tmp_path):
-    """Lens 3: the headline fix of lens 2 was guarded only through an injected reader; writing the
+    """The headline fix of an earlier round was guarded only through an injected reader; writing the
     file's bytes into the copy passed every test."""
     seen = _staging_execute(monkeypatch)
     tok = tmp_path / "token"
@@ -587,7 +571,7 @@ def test_the_real_reader_sends_the_bytes_read_not_the_files_bytes_now(monkeypatc
 
 
 def test_the_key_is_the_one_read_not_a_second(tmp_path):
-    """Lens 3: a key taken from a second read of the file filed one token's answer under another's."""
+    """A key taken from a second read of the file filed one token's answer under another's."""
     import hashlib
     reads = iter([b"read", b"armed", b"armed"])
     h = maynever.Holdings(_Plane(str(tmp_path / "t")), read=lambda p, t: {p: {}})
@@ -612,7 +596,7 @@ def test_the_copy_is_removed_whatever_the_read_raises(monkeypatch, tmp_path, eff
 
 
 def test_the_copy_is_staged_beside_the_served_token(monkeypatch, tmp_path):
-    """Lens 3: a SIGKILL mid-read leaves the copy where the token already lives (a writable dir)."""
+    """A SIGKILL mid-read leaves the copy where the token already lives (a writable dir)."""
     seen = _staging_execute(monkeypatch)
     tok = tmp_path / "served" / "token"
     tok.parent.mkdir()
@@ -622,7 +606,7 @@ def test_the_copy_is_staged_beside_the_served_token(monkeypatch, tmp_path):
 
 
 def test_a_vendor_refusal_of_any_kind_is_unknown(tmp_path):
-    """Lens 3: only RuntimeError was tested; an httpx 403 is not one."""
+    """Only RuntimeError was tested; an httpx 403 is not one."""
     import httpx
     req = httpx.Request("GET", "https://pve.invalid/api2/json/access/permissions")
     for exc in (httpx.HTTPStatusError("403", request=req, response=httpx.Response(403, request=req)),
@@ -639,7 +623,7 @@ def test_a_value_over_1024_characters_is_words():
 
 
 def test_one_holdings_keeps_two_paths_apart(tmp_path):
-    """Lens 4: a lookup keyed on the token alone passed all 126 tests and gave the module's own lab
+    """A lookup keyed on the token alone passed all 126 tests and gave the module's own lab
     case a wrong MAY (/ holds Pool.Audit, a deeper ACL takes it away on the pool)."""
     held = {"/": {"Pool.Audit": 1}, "/pool/lab": {}}
     h, calls, _ = _holdings(tmp_path, lambda p: {p: held[p]})
@@ -652,7 +636,7 @@ def test_one_holdings_keeps_two_paths_apart(tmp_path):
 
 
 def test_a_letter_outside_ascii_in_a_value_is_words():
-    """Lens 4: the docstring promised it and nothing held it (a Unicode \\w survived)."""
+    """The docstring promised it and nothing held it (a Unicode \\w survived)."""
     rule = {"check": ["perm", "/pool/{pool}", ["Pool.Audit"]]}
     for value in ("café", "١٢", "laб"):
         got = _answer(rule, "pve", "GET", {"pool": value}, HELD)
@@ -660,7 +644,7 @@ def test_a_letter_outside_ascii_in_a_value_is_words():
 
 
 def test_a_read_only_token_directory_stages_in_the_private_temp_dir(monkeypatch, tmp_path):
-    """Lens 4: the shipped LXC unit runs ProtectSystem=strict, so /etc/proximo is read-only, and a
+    """The shipped LXC unit runs ProtectSystem=strict, so /etc/proximo is read-only, and a
     secret mount is too. Staging only beside the token made every answer unknown there."""
     import tempfile
     seen = _staging_execute(monkeypatch)
@@ -710,7 +694,7 @@ def test_an_interrupt_while_staging_is_not_retried(monkeypatch, tmp_path):
     assert tries == [str(tmp_path)]
 
 
-# ---- lens 5: `or` is read left to right, and a part can refuse outright ---------------------------
+# ---- `or` is read left to right, and a part can refuse outright ---------------------------
 
 ACCESS = _at({"/access": {"User.Modify"}, "/x": set()})
 
@@ -720,8 +704,8 @@ ACCESS = _at({"/access": {"User.Modify"}, "/x": set()})
     ["userid-param", "self"],                                       # verify_username dies on a bad userid
     ["and", ["userid-param", "self"], ["perm", "/access", ["User.Modify"]]],   # an `and` asks without noerr
     ["or", ["perm", "/x", ["Sys.Audit"]], ["userid-param", "self"]],  # an `or` holding one, inside
-    ["or", ["userid-param", "self"], ["perm", "/x", ["Sys.Audit"]]],   # lens 6: the FIRST inner part
-    ["perm", "0", ["Sys.Audit"]],                   # lens 6: `die "missing parameters"`, noerr or not
+    ["or", ["userid-param", "self"], ["perm", "/x", ["Sys.Audit"]]],   # the FIRST inner part
+    ["perm", "0", ["Sys.Audit"]],                   # `die "missing parameters"`, noerr or not
 ])
 def test_a_part_that_can_refuse_outright_stops_a_later_may(first):
     rule = {"check": ["or", first, ["perm", "/access", ["User.Modify"]]]}
@@ -730,7 +714,7 @@ def test_a_part_that_can_refuse_outright_stops_a_later_may(first):
 
 
 def test_a_part_that_answers_0_under_noerr_never_stops_the_walk():
-    """A perm (a filled path, valid privilege names), an `or` of such, and perm-modify (lens 6: no path
+    """A perm (a filled path, valid privilege names), an `or` of such, and perm-modify (no path
     returns 0, else check_any with noerr over names the vendor itself wrote) answer 0, never raise."""
     later = ["perm", "/access", ["User.Modify"]]
     for first in (["perm-modify", "/x"], ["perm-modify", "/x/{vmid}"],
@@ -751,8 +735,8 @@ def test_after_a_part_that_can_refuse_only_nevers_stay_never_and_an_earlier_may_
 
 
 def test_a_template_the_vendor_reads_as_no_path_is_words():
-    """Lens 5/6: for a `perm` the vendor dies "missing parameters" on a falsy path before it normalises
-    anything (lens 9: the credit was wrong); "0" was asked at /0."""
+    """For a `perm` the vendor dies "missing parameters" on a falsy path before it normalises
+    anything (the credit was wrong); "0" was asked at /0."""
     for t in ("0",):
         got = _answer({"check": ["perm", t, ["Sys.Audit"]]}, "pve", "GET", {}, _at({"/0": {"Sys.Audit"}}))
         assert got.verdict == WORDS, (t, got)
@@ -769,7 +753,7 @@ class _Hostile:
 
 
 def test_only_a_plain_str_or_int_fills_a_path():
-    """Lens 5: a str subclass whose text is not its value asked /vms/100 for "200"; a value whose
+    """A str subclass whose text is not its value asked /vms/100 for "200"; a value whose
     truth raises, or a fill that is no mapping, raised out of answer()."""
     rule = {"check": ["perm", "/vms/{vmid}", ["VM.Audit"]]}
     held = _at({"/vms/100": {"VM.Audit"}})
@@ -809,15 +793,14 @@ def test_the_joiners_say_and_and_or():
 def test_the_lens_5_fixtures_are_rules_the_grammar_admits():
     """A one-part `and` is refused as malformed (WORDS) before it is evaluated: such a fixture passes
     for the wrong reason."""
-    from proximo.core import apitree
+    from proximo.core.vendor import apitree
     later = ["perm", "/access", ["User.Modify"]]
     for first in test_a_part_that_can_refuse_outright_stops_a_later_may.pytestmark[0].args[1]:
         assert apitree.rule_problem({"check": ["or", first, later]}, "pve") is None, first
 
 
-
 def test_a_stopping_part_that_refuses_makes_the_or_never_whatever_follows():
-    """Lens 6: an `and` that is NEVER raises (it asks without noerr); a later MAY is never reached."""
+    """An `and` that is NEVER raises (it asks without noerr); a later MAY is never reached."""
     never = ["perm", "/x", ["Sys.Audit"]]
     rule = {"check": ["or", ["and", never, never], ["perm", "/access", ["User.Modify"]]]}
     got = _answer(rule, "pve", "GET", {}, ACCESS)
@@ -825,7 +808,7 @@ def test_a_stopping_part_that_refuses_makes_the_or_never_whatever_follows():
 
 
 def test_every_part_after_the_stop_is_weighed_not_only_the_next():
-    """Lens 6: `later` read after[0] only; a NEVER then a MAY behind a stop lost the MAY's words."""
+    """`later` read after[0] only; a NEVER then a MAY behind a stop lost the MAY's words."""
     rule = {"check": ["or", ["userid-param", "self"], ["perm", "/x", ["Sys.Audit"]],
                       ["perm", "/access", ["User.Modify"]]]}
     got = _answer(rule, "pve", "GET", {}, ACCESS)
@@ -839,7 +822,7 @@ def test_a_stray_brace_in_the_rules_own_text_is_words():
 
 
 def test_a_literal_chunk_of_exactly_0_is_words():
-    """Lens 7: the vendor's template_replace keeps a literal chunk only `if $1`, so a chunk "0" is
+    """The vendor's template_replace keeps a literal chunk only `if $1`, so a chunk "0" is
     dropped there (`/v/{vmid}0` is asked at /v/1) and kept here: a wrong MAY and a wrong NEVER."""
     for t in ("/v/{vmid}0", "0{vmid}", "/v/{vmid}0{vmid}"):
         got = _answer({"check": ["perm", t, ["Sys.Audit"]]}, "pve", "GET", {"vmid": "1"},
@@ -852,7 +835,7 @@ def test_a_literal_chunk_of_exactly_0_is_words():
 
 
 def test_any_needs_one_of_the_named_privileges_not_any_privilege():
-    """Lens 7: `held & want` -> `held` survived; no test held an unrelated privilege."""
+    """`held & want` -> `held` survived; no test held an unrelated privilege."""
     got = _answer({"check": ["perm", "/x", ["A.One"], "any", 1]}, "pve", "GET", {}, _at({"/x": {"B.Two"}}))
     assert got.verdict == NEVER and got.why == "one of A.One on /x", got
 
@@ -868,7 +851,7 @@ def test_every_placeholder_is_checked_for_a_value_not_only_the_first():
     ("0/", {}), ("0//", {}), ("{vmid}", {"vmid": "0/"}), ("{vmid}/", {"vmid": "0/"}),
 ])
 def test_a_path_the_vendor_normalises_elsewhere_is_words(template, fill):
-    """Lens 8: `normalize_path` rewrites a path that collapses to "0" (perl false) to `/`; the map
+    """`normalize_path` rewrites a path that collapses to "0" (perl false) to `/`; the map
     asked /0. Any path the map would ask that is not the vendor's own normalised path is WORDS."""
     asked = []
     got = _answer({"check": ["perm", template, ["VM.Audit"]]}, "pve", "GET", fill,
@@ -892,13 +875,13 @@ def test_a_value_of_00_fills_it_is_truthy_in_perl():
 
 
 def test_a_rule_too_wide_to_walk_is_words_not_a_traceback():
-    """Lens 8: the grammar caps depth, not width; 1,500 refusing parts recursed past the stack."""
+    """The grammar caps depth, not width; 1,500 refusing parts recursed past the stack."""
     rule = {"check": ["or"] + [["userid-param", "self"]] * 1500}
     assert _answer(rule, "pve", "GET", {}, HELD).verdict == WORDS
 
 
 class _Shifty(dict):
-    """A mapping that answers one value, then another (lens 8: a value read twice)."""
+    """A mapping that answers one value, then another (a value read twice)."""
     def __init__(self):
         super().__init__(vmid="100")
         self.reads = 0
@@ -932,9 +915,8 @@ def test_each_value_is_read_once_and_a_mapping_that_raises_is_words():
     assert _answer(rule, "pve", "GET", r, _at({})).verdict == WORDS
 
 
-
 def test_a_later_unknown_after_a_stop_stays_unknown():
-    """Lens 9: the docstring said WORDS; the code keeps the later UNKNOWN (safe: never MAY)."""
+    """The docstring said WORDS; the code keeps the later UNKNOWN (safe: never MAY)."""
     rule = {"check": ["or", ["and", ["perm", "/a", ["A"]], ["perm", "/x/{v}", ["A"]]], ["perm", "/b", ["A"]]]}
     got = _answer(rule, "pve", "GET", {}, lambda p: {"/a": frozenset({"A"}), "/b": None}.get(p, frozenset()))
     assert got.verdict == UNKNOWN and got.why == "what this token holds on /b could not be read", got
@@ -956,11 +938,10 @@ def test_a_path_that_is_a_str_subclass_is_unknown(tmp_path):
     assert h.at(_PathLike("/")) is None and calls == []
 
 
-
 def test_an_empty_token_file_is_no_credential_nothing_staged_nothing_sent(monkeypatch, tmp_path):
     """Step 3: a plane whose token is /dev/null (or an empty file) staged a copy beside it and dialled
     the vendor for every plan; it is unknown without either."""
-    from proximo.core import engine
+    from proximo.core.engine import engine
     sent = []
     monkeypatch.setattr(engine, "execute", lambda *a, **k: sent.append(a) or {"data": {}})
     for body in (b"", b"\n", b"  \n"):
@@ -1008,7 +989,7 @@ SELF = {"or": [{"check": {"path": ["access", "users"], "privs": ["Permissions.Mo
 
 def test_the_self_rule_is_the_served_credentials_whole_auth_id():
     """proxmox-auth-api sets the auth id to the USER for a ticket and to the TOKEN ID for a token;
-    `Permission::UserParam` compares the argument to that string (lens on 325b37e, M1)."""
+    `Permission::UserParam` compares the argument to that string."""
     none = _at({"/access/users": set()})
     assert _answer(SELF, "pbs", "POST", {"userid": "proximo@pbs"}, none, who="proximo@pbs").verdict == MAY
     got = _answer(SELF, "pbs", "POST", {"userid": "other@pbs"}, none, who="proximo@pbs")
@@ -1037,7 +1018,7 @@ def test_a_token_never_passes_the_self_rule_the_vendor_compares_the_token_id(tmp
 
 def test_a_rule_slot_the_rows_path_does_not_bind_is_refused_for_every_caller_but_root():
     """PBS/PDM `POST /nodes/{node}/network` carries {iface} in its rule and takes iface in the BODY; the
-    vendor fills a rule's slot from the routed path only (`uri_param`), so the check is false (lens M4)."""
+    vendor fills a rule's slot from the routed path only (`uri_param`), so the check is false."""
     rule = _check(["system", "network", "interfaces", "{iface}"], ["Sys.Modify"])
     everything = lambda p: frozenset({"Sys.Modify"})  # noqa: E731
     got = _answer(rule, "pbs", "POST", {"node": "pbs1", "iface": "eth0"}, everything, who="x@pbs",
@@ -1128,7 +1109,7 @@ def _tree_holdings(tmp_path, answer, token=b"t1", product="pbs"):
 def test_a_listed_node_holds_all_its_privileges_and_an_unlisted_path_is_unknown(tmp_path, product):
     """The vendor's walk (`AclTree::roles`) is not inferred from the tree: a NoAccess fence is dropped from
     it (privileges none), and a node holding only non-propagating roles does not stop its parent's
-    propagation below it (lens on 325b37e, M2). What is listed is held; the rest is unknown."""
+    propagation below it. What is listed is held; the rest is unknown."""
     h, calls, _ = _tree_holdings(tmp_path, TREE, product=product)
     assert h.at("/datastore/d1") == frozenset({"Datastore.Audit", "Datastore.Modify"})
     assert h.at("/") == frozenset({"Datastore.Audit", "Sys.Audit"})
@@ -1184,7 +1165,7 @@ def test_pmg_holds_nothing_known_at_any_path(tmp_path):
 
 
 def test_the_pbs_reader_asks_the_callers_whole_tree_through_the_engine_receipted(monkeypatch, tmp_path):
-    from proximo.core import engine
+    from proximo.core.engine import engine
     seen = {}
 
     def execute(row, args, **kw):
@@ -1197,16 +1178,6 @@ def test_the_pbs_reader_asks_the_callers_whole_tree_through_the_engine_receipted
     assert h.at("/datastore/d1") == frozenset({"Datastore.Audit"})
     assert seen["row"] == ("pdm", "GET", "/access/permissions") and seen["args"] == {}
     assert seen["evaluating"] is True and seen["fields"] == "all" and seen["ledger_cfg"] == "L"
-
-
-def test_a_cut_tree_is_unknown(monkeypatch, tmp_path):
-    """A tree the evaluation cap cut is not the caller's whole tree: a node missing from it is not "nothing"."""
-    from proximo.core import engine
-    monkeypatch.setattr(engine, "execute",
-                        lambda row, args, **kw: {"data": {"/": {"Datastore.Audit": True}}, "truncated": True})
-    tok = tmp_path / "t"
-    tok.write_bytes(b"x")
-    assert maynever.Holdings(_Box(str(tok), "pbs")).at("/") is None
 
 
 @pytest.mark.parametrize("text, who", [

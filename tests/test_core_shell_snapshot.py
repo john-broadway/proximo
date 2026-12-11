@@ -15,8 +15,9 @@ import re
 
 import pytest
 
-from proximo.core import engine, shell, spine, undo
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, spine, undo
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import shell
 
 NODE, CT = "pve1", "101"
 EXEC = f"/nodes/{NODE}/lxc/{CT}/exec"
@@ -169,7 +170,7 @@ def test_a_rollback_whose_task_fails_says_failed_not_restored(box, monkeypatch):
     assert done["status"] == "failed"
 
 
-# ---- lens B5c (2026-10-04): two BLOCKING and six surviving mutants ----
+# ---- two BLOCKING and six surviving mutants ----
 
 @pytest.mark.parametrize("flag", [1, {"x": 1}, "maybe"])
 def test_a_snapshot_flag_that_is_not_a_boolean_refuses_before_anything(box, monkeypatch, flag):
@@ -225,12 +226,12 @@ def test_a_capture_this_door_would_not_write_rolls_nothing_back(box, monkeypatch
     f"/nodes/{NODE}/lxc/abc/exec",            # the vendor's vmid is an integer; `{vmid}` matched a word
     f"/nodes/{NODE}/lxc/{CT}/exec/",          # not the row's own spelling (a trailing slash)
     f"/nodes/pv%65%31/lxc/{CT}/exec",         # not the row's own spelling (an encoded node)
-    f"/nodes/{NODE}/lxc/0101/exec",           # int() takes it; the row's own spelling is 101 (release lens R5)
+    f"/nodes/{NODE}/lxc/0101/exec",           # int() takes it; the row's own spelling is 101
     f"/nodes/{NODE}/lxc/+101/exec",
     f"/nodes/{NODE}/lxc/1e2/exec",
 ])
 def test_a_capture_whose_target_is_not_a_container_commands_own_spelling_rolls_nothing_back(box, monkeypatch, target):
-    """Lens 3 F3: `_rollback` resolved the target by template, so a forged ledger-verified capture
+    """`_rollback` resolved the target by template, so a forged ledger-verified capture
     at `/lxc/abc/exec` sent `POST .../lxc/abc/snapshot/p_a/rollback`; `bind` took any string for `{vmid}`.
     The target must be the row's template filled with its own bound values, the vmid the vendor's
     integer. A real capture typed with an encoded node is refused too; that is owned."""
@@ -313,7 +314,7 @@ def test_under_enforced_consent_no_grant_for_the_command_snapshots_nothing(box, 
     (("pve", "POST", "/nodes/{node}/lxc/{vmid}/status/stop"), f"/nodes/{NODE}/lxc/{CT}/status/stop"),  # not a snapshot
     (("pve", "POST", "/nodes/{node}/qemu/{vmid}/snapshot"), f"/nodes/{NODE}/qemu/{CT}/snapshot"),    # a VM's
     (("pve", "POST", "/nodes/{node}/lxc/{vmid}/status/stop"), f"/nodes/{NODE}/lxc/{CT}/snapshot"),    # wrong row
-    # the snapshot row dialled at another path of the same shape on the same container (lens 3 F1)
+    # the snapshot row dialled at another path of the same shape on the same container
     (("pve", "POST", "/nodes/{node}/lxc/{vmid}/snapshot"), f"/nodes/{NODE}/lxc/{CT}/config"),
 ])
 def test_the_consent_exemption_covers_no_other_shape(box, monkeypatch, tmp_path, row_key, path):

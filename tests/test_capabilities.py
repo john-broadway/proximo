@@ -15,7 +15,7 @@ reads the record and fails on each way a capability can leave quietly:
   7. a lost capability has nowhere to come back from (`was` must name 0.44 source)
 
 NAMED LIMITS, which no gate of this shape can see: a proof gutted to `pass`, or one that asserts
-less than its row's `what`. Those are the lens's to catch, by reading the proof against the row.
+less than its row's `what`. Those are the review's to catch, by reading the proof against the row.
 The pins live in this file beside the checks, so one diff can move both: the protection there is
 review, and a pin that shrinks is the line a reviewer reads first.
 

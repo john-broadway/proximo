@@ -6,7 +6,7 @@ Two tiers behind the word tier, neither a model:
   1. THE VOCABULARY (`records/vocab.toml`): operator words onto the words the vendor spells, each
      line quoting the vendor's own use of the word. 0.44 measured this table, not the n-grams, as
      what moved "memory usage of a container" from a miss to a hit.
-  2. CHARACTER 3/4-GRAMS (`core/lexical.py`), TF-IDF over the words the table spells: a typo or an
+  2. CHARACTER 3/4-GRAMS (`core/engine/lexical.py`), TF-IDF over the words the table spells: a typo or an
      unseen spelling lands. It ranks ONLY what the word tier left unanswered, its answer marked
      `"match": "lexical"`, and a nonsense query still returns nothing.
 """
@@ -17,9 +17,10 @@ import re
 
 import pytest
 
-from proximo.core import apitree, lexical, search
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
+from proximo.core.engine import lexical, search
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import apitree
 
 
 def _addrs(out):
@@ -129,7 +130,7 @@ def test_datastores_is_the_word_tiers_and_needs_no_lexical_help():
 @pytest.mark.parametrize("nonsense", [
     "zxqv wombat",
     "asdfgh qwerty zxcvb",
-    "recipe for banana bread",          # 0.44's lens: shared a 3-gram with `wipe`, offered wipedisk
+    "recipe for banana bread",          # 0.44's review: shared a 3-gram with `wipe`, offered wipedisk
     "weather forecast tomorrow",         # `weather` is 0.67 cosine from `rather`: a near word, not a typo
     "kubernetes pizza",
 ])
@@ -189,7 +190,7 @@ def test_tf_is_logarithmic():
     assert got == pytest.approx(want)
 
 
-# --- the lens's findings: a guess is labelled, weaker, and never an identifier -----------------------
+# --- the review's findings: a guess is labelled, weaker, and never an identifier -----------------------
 
 @pytest.mark.parametrize("word", ["storage01", "proxy1", "backup01", "pve1node", "vmid100", "snap1shot", "fire1wall"])
 def test_a_word_with_a_digit_is_an_identifier_and_never_repaired(word):
@@ -199,7 +200,7 @@ def test_a_word_with_a_digit_is_an_identifier_and_never_repaired(word):
 
 @pytest.mark.parametrize("real", ["unverified", "implicitly", "production", "portainer", "router", "president"])
 def test_a_real_english_word_the_table_does_not_spell_is_not_read_as_another(real):
-    """The lens's own examples (each was read as a different word)."""
+    """The review's own examples (each was read as a different word)."""
     assert search._lexical_index().repair(real) is None
 
 
@@ -233,7 +234,7 @@ def test_a_folded_verb_is_not_a_word_to_find_and_never_picks_the_method(word):
     "snapshot creation", "which backups were deleted", "datastore stopped",
     "container restarting", "snapshot ordering", "list deleted", "show stopped"])
 def test_a_folded_word_never_ranks_a_mutation_first_on_a_read_question(question):
-    """The second lens's repros: each put a POST or a DELETE first where the base put a read."""
+    """The second review's repros: each put a POST or a DELETE first where the base put a read."""
     out = door.find(question)
     assert not out["matches"] or out["matches"][0]["access"] == "read", out["matches"][0]
 
@@ -247,7 +248,7 @@ def test_a_question_of_only_verbs_and_folded_verbs_finds_nothing(question):
 
 @pytest.mark.parametrize("question", ["view rolledback", "show restarting container"])
 def test_a_read_question_never_ranks_a_mutation_first_on_an_inflected_verb(question):
-    """The lens's repros: `view rolledback` put POST rollback first, `get destroyed` a DELETE."""
+    """The review's repros: `view rolledback` put POST rollback first, `get destroyed` a DELETE."""
     out = door.find(question)
     assert all(m["access"] == "read" for m in out["matches"])
 
@@ -267,7 +268,7 @@ def test_a_guess_is_labelled_a_guess_and_only_on_the_rows_that_leaned_on_it():
 
 
 def test_a_row_the_word_said_alone_reached_is_not_marked_lexical():
-    from proximo.core import search  # the search itself: the door caps a find (MAX_FIND), this asks for all
+    from proximo.core.engine import search  # the search itself: the door caps a find (MAX_FIND), this asks for all
     out = search.find("datastore snaphsot", plane="pbs", limit=200)
     marks = [m.get("match") for m in out["matches"]]
     assert "lexical" in marks and None in marks, "every row was stamped, or none"
@@ -275,7 +276,7 @@ def test_a_row_the_word_said_alone_reached_is_not_marked_lexical():
 
 @pytest.mark.parametrize("words", ["PUT permission", "PUT ssl", "POST backup"])
 def test_a_match_reached_only_through_a_synonym_is_a_choice_not_a_plan(words):
-    """The lens: `PUT permission` planned /access/acl and `PUT ssl` the ACME certificate as single
+    """The review: `PUT permission` planned /access/acl and `PUT ssl` the ACME certificate as single
     matches through the new synonyms alone. plan returns the find answer to confirm instead."""
     method, word = words.split()
     plane = {"permission": "pve", "ssl": "pve", "backup": "pve"}[word]
@@ -293,8 +294,10 @@ def test_one_thousand_unknown_words_are_looked_at_a_bounded_number_of_times(monk
     real = lexical.WordIndex.repair
     monkeypatch.setattr(lexical.WordIndex, "repair", lambda self, w: calls.append(w) or real(self, w))
     words = " ".join(f"zq{i}wxv" for i in range(1000))
-    out = door.find("list datastores " + words)
+    out = search.find("list datastores " + words)                # the core's search, where MAX_LOOKED bounds
     assert len(calls) == search.MAX_LOOKED and out["matches"] == []
+    with pytest.raises(ProximoError, match=r"\d+ characters"):  # the door refuses the same words by length
+        door.find("list datastores " + words)
 
 
 def test_the_cap_counts_guesses_not_junk_and_is_three():

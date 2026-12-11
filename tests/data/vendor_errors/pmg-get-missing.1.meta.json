@@ -1,0 +1,9 @@
+{
+ "body_bytes": 66,
+ "content_type": "application/json;charset=UTF-8",
+ "http_version": "HTTP/1.1",
+ "method": "GET",
+ "path": "/api2/json/config/domains/nosuch.invalid",
+ "reason_phrase": "Domain 'nosuch.invalid' does not exist",
+ "status": 500
+}

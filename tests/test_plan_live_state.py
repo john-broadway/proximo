@@ -18,8 +18,9 @@ import pathlib
 import httpx
 import pytest
 
-from proximo.core import engine, rawdoor, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 CONFIG = "/nodes/pve1/qemu/101/config"
 
@@ -42,7 +43,7 @@ class Twin:
         return None
 
 
-#: The plan's `vendor_door` asks the vendor what the token holds (core/maynever.py). These tests are
+#: The plan's `vendor_door` asks the vendor what the token holds (core/vendor/maynever.py). These tests are
 #: about the plan's look at its TARGET, so that read is counted apart, never hidden:
 #: test_the_vendor_door_read_is_counted_apart_and_receipted pins it.
 DOOR_READ = "/access/permissions"
@@ -84,11 +85,9 @@ def test_a_config_plan_reads_the_twin_and_names_the_exact_change(armed_plane, mo
     out = engine.plan(row, {"memory": "4096", "cores": 2, "description": "new"}, CONFIG, cfg=armed_plane)
     assert out["allowed"] is True                                            # the verdict, as before
     assert w.calls == [("GET", CONFIG, {})]                                  # the twin, at the called path
-    # lean (names, states, ids) plus the argument keys at their raw values; the config read is an
-    # untrusted address (description fields are the guest owner's), so the label rides with it
-    assert out["current"] == {"untrusted": True, "channel": out["current"]["channel"],
-                              "name": "web", "net0": "virtio=AA:BB,bridge=vmbr0", "digest": "abc123",
-                              "memory": 2048, "cores": 2}
+    # the twin's record whole; the config read is an untrusted address (description fields are the
+    # guest owner's), so the label rides with it
+    assert out["current"] == {"untrusted": True, "channel": out["current"]["channel"], **RECORD}
     assert "guest owner" in out["current"]["channel"]
     assert out["change"] == {"memory": {"from": 2048, "to": "4096"}, "description": {"from": None, "to": "new"}}
     assert out["noop"] is False
@@ -104,15 +103,15 @@ def test_arguments_the_target_already_holds_are_a_noop(armed_plane, monkeypatch)
     assert out["change"] == {} and out["noop"] is True
 
 
-def test_a_record_over_the_doors_cap_says_the_change_cannot_be_shown(armed_plane, monkeypatch):
-    """The twin read is a door read: the size law cuts it at the door's cap, and a plan that
-    cannot see the whole record does not guess the diff."""
+def test_a_record_over_64_kib_is_shown_by_size_and_hash_and_its_change_is_named(armed_plane, monkeypatch):
+    """The twin is read whole and diffed: the change is named, and the record itself, over 64 KiB, is
+    shown in the plan whole (the lock is lent only from a record the receipt holds whole)."""
     big = {**RECORD, "description": "x" * 70_000}
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(big))
     row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
     out = engine.plan(row, {"memory": "4096"}, CONFIG, cfg=armed_plane)
-    assert "cap" in out["current"]["why"] and out["current"]["bytes"] > 70_000
-    assert "change" not in out and "noop" not in out and "x" * 100 not in json.dumps(out)
+    assert {k: v for k, v in out["current"].items() if k not in ("untrusted", "channel")} == big
+    assert out["change"] == {"memory": {"from": 2048, "to": "4096"}} and "digest" not in out["arguments"]
 
 
 # --- the /current beside a power action: the one branch 0.44 had ------------------------------
@@ -131,7 +130,7 @@ def test_a_power_action_reads_status_current_and_branches(armed_plane, monkeypat
     row = _tiered("pve", "POST", f"/nodes/{{node}}/qemu/{{vmid}}/status/{action}")
     out = engine.plan(row, {}, f"/nodes/pve1/qemu/101/status/{action}", cfg=armed_plane)
     assert w.calls == [("GET", "/nodes/pve1/qemu/101/status/current", {})]   # the sibling, bound
-    assert out["current"] == {"status": status, "name": "web"}
+    assert out["current"] == {"status": status, "name": "web", "uptime": 5, "cpu": 0.1, "maxmem": 2048}   # whole
     assert out["noop"] is noop
     assert out["change"] == ({"status": {"from": status, "to": expected}} if expected else {"action": action})
 
@@ -139,7 +138,7 @@ def test_a_power_action_reads_status_current_and_branches(armed_plane, monkeypat
 @pytest.mark.parametrize("path", ["/nodes/pve1/qemu/101/status/start/", "/nodes/pv%65%31/qemu/101/status/start"])
 def test_the_state_read_is_the_template_bound_not_the_callers_spelling_cut_at_the_last_slash(
         armed_plane, monkeypatch, path):
-    """Lens 4 L4-1: a mutant that derived the read from the caller's path (`rpartition("/")` plus
+    """A mutant that derived the read from the caller's path (`rpartition("/")` plus
     `/current`) survived the suite; on a trailing slash it reads `.../start/current`, on an encoded
     node it reads the encoded spelling. The read is the row's `state` template filled from the
     bound path, so both spellings read the one sibling the file names."""
@@ -213,7 +212,8 @@ def test_a_delete_reads_the_record_and_a_404_says_it_does_not_exist(armed_plane,
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin({"storage": "lab", "type": "dir", "shared": 0}))
     row = _tiered("pve", "DELETE", "/storage/{storage}")
     out = engine.plan(row, {}, "/storage/lab", cfg=armed_plane)
-    assert out["current"] == {"storage": "lab", "type": "dir"} and out["change"] == {"removes": "/storage/lab"}
+    assert out["current"] == {"storage": "lab", "type": "dir", "shared": 0}            # the record, whole
+    assert out["change"] == {"removes": "/storage/lab"}
     assert out["noop"] is False
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(fail=_http(404)))
     out = engine.plan(row, {}, "/storage/lab", cfg=armed_plane)
@@ -304,11 +304,11 @@ def test_plan_refuses_nothing_it_did_not_before(armed_plane, monkeypatch):
         engine.plan(row, {}, "/nodes/pve1/qemu/101/config/../x", cfg=armed_plane)
 
 
-# --- lens 8 (2026-10-01): the unsafe directions ------------------------------------------------
+# --- the unsafe directions ------------------------------------------------
 
 def test_an_action_with_no_arguments_is_never_a_noop(armed_plane, monkeypatch):
     """`noop` was `not change`, vacuously true for an action POST with no arguments: a PBS garbage
-    collection and a subscription refresh read as nothing-will-happen (lens 8)."""
+    collection and a subscription refresh read as nothing-will-happen."""
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin({"status": "active", "key": "abc"}))
     row = _tiered("pve", "POST", "/nodes/{node}/subscription")
     out = engine.plan(row, {}, "/nodes/pve1/subscription", cfg=armed_plane)
@@ -320,8 +320,8 @@ def test_an_action_with_no_arguments_is_never_a_noop(armed_plane, monkeypatch):
 
 
 def test_a_collection_read_on_a_put_or_delete_is_not_a_create(armed_plane, monkeypatch):
-    """The list branch fired on any list: DELETE /pools and PUT /access/acl claimed `creates: true`
-    (lens 8). A collection is not the target: no diff, no create."""
+    """The list branch fired on any list: DELETE /pools and PUT /access/acl claimed `creates: true`.
+    A collection is not the target: no diff, no create."""
     listing = [{"poolid": "prod", "comment": "x"}, {"poolid": "lab"}]
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(listing))
     cases = (("DELETE", "/pools", {"poolid": "prod"}),
@@ -366,18 +366,6 @@ def test_a_credential_the_floor_refuses_says_why_and_writes_no_row(monkeypatch, 
     assert w.calls == [] and _rows() == []
 
 
-def test_an_ha_action_summarizes_the_status_list(armed_plane, monkeypatch):
-    rows = [{"id": "quorum", "status": "OK", "type": "quorum"}, {"id": "master", "status": "active", "type": "master"},
-            *({"id": f"service:vm:{i}", "status": "started", "type": "service"} for i in range(60))]
-    w = Twin(rows)
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    row = _tiered("pve", "POST", "/cluster/ha/status/arm-ha")
-    out = engine.plan(row, {}, "/cluster/ha/status/arm-ha", cfg=armed_plane)
-    assert w.calls == [("GET", "/cluster/ha/status/current", {})]
-    assert out["current"]["summarized"] is True and "tally" in out["current"] and len(json.dumps(out["current"])) < 1500
-    assert out["change"] == {"action": "arm-ha"} and out["noop"] is False
-
-
 def test_a_twin_that_needs_an_argument_the_path_cannot_give_is_not_read(armed_plane, monkeypatch):
     pmg = wire.Plane("pmg", "https://pmg.invalid:8006/api2/json", armed_plane.token_path)
     w = Twin({"subject": "x"})
@@ -397,12 +385,12 @@ def test_a_gated_twin_is_named_not_read(armed_plane, monkeypatch):
     assert w.calls == [] and _rows() == []
 
 
-# --- lens 9 (2026-10-01) -------------------------------------------------------------------------
+# --- -------------------------------------------------------------------------
 
 def test_the_paths_own_keys_are_not_state(armed_plane, monkeypatch):
     """`execute` strips the keys the path binds; the plan diffed them: `vmid` read as a change on
     every config plan, and a store's own name echoed by its record made a PBS garbage collection
-    a no-op, the unsafe direction (lens 9)."""
+    a no-op, the unsafe direction."""
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(RECORD))
     row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
     out = engine.plan(row, {"node": "pve1", "vmid": 101, "memory": "2048"}, CONFIG, cfg=armed_plane)
@@ -423,7 +411,7 @@ def test_a_create_claims_exists_only_for_an_identity_it_compared(armed_plane, mo
     assert out["current"]["creates"] is True and "exists" not in out["current"]
     assert out["current"]["identity"].startswith("not compared")
     out = engine.plan(row, {"name": "pre-upgrade"}, "/nodes/pve1/qemu/101/snapshot", cfg=armed_plane)
-    assert "exists" not in out["current"]          # a name is a display name, not an identity (lens 10)
+    assert "exists" not in out["current"]          # a name is a display name, not an identity
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin([{"storage": "lab"}, {"storage": "nfs"}]))
     create = _tiered("pve", "POST", "/storage")
     out = engine.plan(create, {"storage": "lab", "type": "dir"}, "/storage", cfg=armed_plane)
@@ -433,7 +421,7 @@ def test_a_create_claims_exists_only_for_an_identity_it_compared(armed_plane, mo
     assert "exists" not in out["current"]          # the rows carry no `storage`: not compared
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin([{"storage": "lab"}, {"name": "x"}]))
     out = engine.plan(create, {"storage": None, "type": "dir"}, "/storage", cfg=armed_plane)
-    assert out["current"]["exists"] is False       # a row that lacks the key is not "None" (lens 10)
+    assert out["current"]["exists"] is False       # a row that lacks the key is not "None"
 
 
 def test_the_floors_words_carry_no_path_over_the_wire(monkeypatch, tmp_path):
@@ -452,11 +440,11 @@ def test_the_floors_words_carry_no_path_over_the_wire(monkeypatch, tmp_path):
     assert "chmod 600 <path>" in why and str(tmp_path) not in why and str(tok) not in why
 
 
-# --- lens 10 (2026-10-01) ------------------------------------------------------------------------
+# --- ------------------------------------------------------------------------
 
 def test_a_placeholder_given_twice_is_refused_by_the_plan_as_execute_refuses_it(armed_plane, monkeypatch):
-    """Stripping the path's keys (lens 9) also hid a value that CONFLICTS with the path: the plan
-    said noop for a call execute refuses (lens 10). The verdict refuses with execute's sentence."""
+    """Stripping the path's keys also hid a value that CONFLICTS with the path: the plan
+    said noop for a call execute refuses. The verdict refuses with execute's sentence."""
     from proximo.core.doors import mcp as door
     w = Twin(RECORD)
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
@@ -470,11 +458,11 @@ def test_a_placeholder_given_twice_is_refused_by_the_plan_as_execute_refuses_it(
     assert dry["status"] == "plan" and dry["allowed"] is False and dry["needs"] == "arguments"
     with pytest.raises(ProximoError, match="given twice"):
         engine.execute(row, {"vmid": 999, "memory": "4096"}, cfg=armed_plane, path=CONFIG)
-    # and on an UNARMED box, the common state (lens 11): arguments before arm, never a no-op
+    # and on an UNARMED box, the common state: arguments before arm, never a no-op
     monkeypatch.setattr(engine.arm, "arm_state", lambda cfg=None: engine.arm.ArmGateState(True, False, "disarmed"))
     out = engine.plan(row, {"vmid": 999, "memory": "2048"}, CONFIG, cfg=armed_plane)
     assert out["allowed"] is False and out["needs"] == "arguments" and "noop" not in out
-    # a wall no argument can fix keeps its own words (lens 12): a protocol tunnel stays a tunnel
+    # a wall no argument can fix keeps its own words: a protocol tunnel stays a tunnel
     # (looked up in the table: `resolve` is monkeypatched to the config row above)
     tunnel = engine.table()[("pve", "POST", "/nodes/{node}/termproxy")]
     out = engine.plan(tunnel, {"node": "other"}, "/nodes/pve1/termproxy", cfg=armed_plane)
@@ -482,7 +470,7 @@ def test_a_placeholder_given_twice_is_refused_by_the_plan_as_execute_refuses_it(
 
 
 def test_the_floors_words_carry_no_path_in_the_refusal_either(armed_plane, monkeypatch):
-    """`_built_client`'s refusal is the second of the core's two sites; it was untested (lens 10)."""
+    """`_built_client`'s refusal is the second of the core's two sites; it was untested."""
     def _floor(product, c=None):
         raise RuntimeError("PVE token file '/srv/my tokens/pve.token' is group/other-accessible (mode 644). "
                            "Refusing to start. Fix: chmod 600 '/srv/my tokens/pve.token'")
@@ -522,7 +510,6 @@ def test_the_flatten_reached_the_nested_bodies():
                      (("pbs", "POST", "/config/remote"), "host"), \
                      (("pve", "PUT", "/cluster/ha/rules/{rule}"), "type"):
         assert name in engine.resolve(*key).params, key
-
 
 
 def test_the_vendor_door_read_is_counted_apart_and_receipted(armed_plane, monkeypatch):
@@ -570,7 +557,7 @@ def test_a_never_is_named_beside_allowed_and_the_call_still_goes(armed_plane, mo
 
 
 def test_the_verdict_is_the_same_whatever_the_map_says_or_if_it_breaks(armed_plane, monkeypatch):
-    from proximo.core import maynever
+    from proximo.core.vendor import maynever
     seen = []
     for held in ({"/pool/lab": {"Pool.Audit": 1}}, {"/pool/lab": {}}, None):
         w = Twin(held) if held is not None else Twin(fail=RuntimeError("down"))
@@ -587,25 +574,9 @@ def test_the_verdict_is_the_same_whatever_the_map_says_or_if_it_breaks(armed_pla
     assert len({s[:3] for s in seen}) == 1, seen
 
 
-def test_the_vendor_door_rides_only_in_the_room_left(armed_plane, monkeypatch):
-    """Advice never costs the plan a byte: with it or without it, every other key is the same."""
-    w = Twin(RECORD)
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
-    big = {f"k{i}": "v" * 40 for i in range(60)}
-    out = engine.plan(row, big, CONFIG, cfg=armed_plane)
-    for why in ("short", "w" * 3000):
-        raw = {**{k: v for k, v in out.items() if k != "vendor_door"},
-               "vendor_door": {"verdict": "never", "token": "t", "why": why}}
-        shown = engine._displayed(raw, row)
-        bare = engine._displayed({k: v for k, v in raw.items() if k != "vendor_door"}, row)
-        assert {k: v for k, v in shown.items() if k != "vendor_door"} == bare
-        assert shown.get("vendor_door") in (None, {"verdict": "never"}, raw["vendor_door"])
-
-
 def test_a_none_rule_on_pmg_admits_the_root_user_the_vendor_admits(monkeypatch, tmp_path):
     """PMG's door: `return 1 if $username eq 'root@pam'` before `raise_perm_exc` on no rule; PMG has no API
-    tokens and wire.Plane's username defaults to root@pam (lens on 325b37e, M3)."""
+    tokens and wire.Plane's username defaults to root@pam."""
     cred = tmp_path / "cred"
     cred.write_bytes(b"root@pam\npassword")
     pmg = wire.Plane("pmg", "https://pmg.invalid:8006/api2/json", str(cred))
@@ -659,7 +630,7 @@ def test_a_plan_that_reads_nothing_else_asks_the_map_nothing(armed_plane, monkey
     assert out["needs"] == needs and "vendor_door" not in out and w.door_calls == [], out
 
 
-# --- lens 1 on step 3 (lens 3s1) -----------------------------------------------------------------
+# --- -----------------------------------------------------------------
 
 def test_a_refusal_the_tokens_holdings_do_not_change_asks_the_map_nothing(armed_plane, monkeypatch):
     """A gated lane (agent off) and an untiered mutation: refused whatever the token holds, so the plan
@@ -690,7 +661,7 @@ def test_an_unarmed_write_still_asks_and_says_which_token(armed_plane, monkeypat
 
 
 def test_the_label_calls_a_token_read_only_only_when_the_arm_says_so(monkeypatch, tmp_path):
-    """Lens 3s1, through the REAL arm_state (the shared fixture always says armed): a served token that
+    """Through the REAL arm_state (the shared fixture always says armed): a served token that
     matches neither source was labelled "(the read-only token)"."""
     ro, rw, tok = tmp_path / "ro", tmp_path / "rw", tmp_path / "token"
     ro.write_text("ro-token-aaaa")
@@ -730,7 +701,7 @@ def test_a_label_that_cannot_be_read_leaves_the_answer(armed_plane, monkeypatch)
 
 
 def test_a_template_path_is_not_filled_from_the_arguments(armed_plane, monkeypatch):
-    """Lens 3s1: `GET /pools/{poolid}` with poolid=lab dialled /pool/lab for a path execute refuses."""
+    """`GET /pools/{poolid}` with poolid=lab dialled /pool/lab for a path execute refuses."""
     w = Twin({"/pool/lab": {}})
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     out = engine.plan(_pool_read(), {"poolid": "lab"}, "/pools/{poolid}", cfg=armed_plane)
@@ -758,7 +729,7 @@ def test_a_row_built_without_the_rule_carries_no_vendor_door(armed_plane, monkey
 
 
 def test_a_box_that_is_down_is_asked_once_per_plan(armed_plane, monkeypatch):
-    """Lens 3s1: a rule naming three paths on a box that times out dialled three times (one path twice)."""
+    """A rule naming three paths on a box that times out dialled three times (one path twice)."""
     w = Twin(fail=httpx.ConnectTimeout("down"))
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     row = _tiered("pve", "PUT", "/cluster/notifications/endpoints/smtp/{name}")
@@ -766,27 +737,7 @@ def test_a_box_that_is_down_is_asked_once_per_plan(armed_plane, monkeypatch):
     assert out["vendor_door"]["verdict"] == "unknown" and len(w.door_calls) == 1, w.door_calls
 
 
-def test_the_room_left_takes_each_branch_and_never_passes_the_cap(armed_plane, monkeypatch):
-    """The test above accepts any of the three shapes; this one sets the cap so each one is the answer,
-    and checks that the plan fits the cap it was given."""
-    from proximo.core import rawdoor
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin({"/pool/lab": {"Pool.Audit": 1}}))
-    out = engine.plan(_pool_read(), {}, POOL, cfg=armed_plane)
-    row = _pool_read()
-    bare = engine._displayed({k: v for k, v in out.items() if k != "vendor_door"}, row)
-    door = {"verdict": "never", "token": "the served token", "why": "w" * 200}
-    size = len(json.dumps(bare, separators=(",", ":")).encode())
-    whole = size + len(json.dumps({"vendor_door": door}, separators=(",", ":")))
-    short = size + len(json.dumps({"vendor_door": {"verdict": "never"}}, separators=(",", ":")))
-    for cap, want in ((whole + 10, door), (short + 10, {"verdict": "never"}), (size + 5, None)):
-        monkeypatch.setattr(rawdoor, "plan_cap", lambda cap=cap: rawdoor.Cap(cap, None))
-        shown = engine._displayed({**out, "vendor_door": door}, row)
-        assert shown.get("vendor_door") == want, (cap, shown.get("vendor_door"))
-        assert {k: v for k, v in shown.items() if k != "vendor_door"} == bare
-        assert len(json.dumps(shown, separators=(",", ":")).encode()) <= cap
-
-
-# --- lens 2 on step 3 (lens 3s2) -----------------------------------------------------------------
+# --- -----------------------------------------------------------------
 
 class Paths:
     """A wire that answers each GET by its path, and the door's read by the path asked."""
@@ -806,7 +757,7 @@ class Paths:
 
 
 def test_a_plan_the_consult_refuses_again_for_taint_carries_no_door(armed_plane, monkeypatch, tmp_path):
-    """Lens 3s2: the consult's second look rewrote the plan to needs=taint, but the door was judged on the
+    """The consult's second look rewrote the plan to needs=taint, but the door was judged on the
     verdict before it (needs=consent) and rode along. The shipped content-delete row, room to spare."""
     monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "20000")
     grants = tmp_path / "grants"
@@ -857,7 +808,7 @@ def test_a_half_template_path_takes_no_slot_from_the_arguments(armed_plane, monk
 
 
 def test_a_plane_of_another_product_is_never_asked(armed_plane, monkeypatch):
-    """Lens 3s2: a pve read with a pbs box's cfg sent the pbs token through the pve client."""
+    """A pve read with a pbs box's cfg sent the pbs token through the pve client."""
     w = Paths()
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     pbs = wire.Plane("pbs", "https://pbs.invalid:8007/api2/json", armed_plane.token_path)
@@ -867,7 +818,7 @@ def test_a_plane_of_another_product_is_never_asked(armed_plane, monkeypatch):
 
 
 def test_an_argument_is_asked_as_it_is_sent(armed_plane, monkeypatch):
-    """Lens 3s2: newid "0200" goes to the vendor as 200 (coerce_args); the map asked /vms/0200."""
+    """Newid "0200" goes to the vendor as 200 (coerce_args); the map asked /vms/0200."""
     w = Paths(held={"/vms/101": {"VM.Clone": 1}, "/vms/200": {"VM.Allocate": 1}})
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     row = _tiered("pve", "POST", "/nodes/{node}/qemu/{vmid}/clone")
@@ -876,10 +827,10 @@ def test_an_argument_is_asked_as_it_is_sent(armed_plane, monkeypatch):
     assert "/vms/200" in asked and "/vms/0200" not in asked, asked
 
 
-# --- lens 3 on step 3 (lens 3s3) -----------------------------------------------------------------
+# --- -----------------------------------------------------------------
 
 def test_an_argument_the_vendors_type_refuses_is_named_not_called_an_unreadable_map(armed_plane, monkeypatch):
-    """Lens 3s3: onboot="maybe" landed in the catch-all as "the map could not be read"; the map was fine."""
+    """Onboot="maybe" landed in the catch-all as "the map could not be read"; the map was fine."""
     w = Paths(held={"/vms/101": {"VM.Config.Options": 1}})
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
@@ -890,7 +841,7 @@ def test_an_argument_the_vendors_type_refuses_is_named_not_called_an_unreadable_
 
 
 def test_an_argument_the_path_binds_is_asked_as_the_path_sends_it(armed_plane, monkeypatch):
-    """Lens 3s3: execute coerces only what the path does not bind; vmid="abc" beside /qemu/abc is sent."""
+    """Execute coerces only what the path does not bind; vmid="abc" beside /qemu/abc is sent."""
     row = _tiered("pve", "GET", "/nodes/{node}/qemu/{vmid}/status/current")
     seen = []
     for args in ({}, {"vmid": "abc"}):
@@ -901,7 +852,7 @@ def test_an_argument_the_path_binds_is_asked_as_the_path_sends_it(armed_plane, m
 
 
 def test_a_template_slot_given_as_an_argument_is_never_coerced(armed_plane, monkeypatch):
-    """Lens 3s3: on a template path an uncoercible slot argument said unknown, not the slot's words."""
+    """On a template path an uncoercible slot argument said unknown, not the slot's words."""
     row = _tiered("pve", "GET", "/nodes/{node}/qemu/{vmid}/status/current")
     seen = []
     for args in ({}, {"vmid": "abc"}):
@@ -912,10 +863,10 @@ def test_a_template_slot_given_as_an_argument_is_never_coerced(armed_plane, monk
     assert seen[0] == seen[1] and seen[0]["verdict"] != "unknown", seen
 
 
-# --- lens 4 on step 3 (lens 4s3) -----------------------------------------------------------------
+# --- -----------------------------------------------------------------
 
 def test_a_plan_refused_for_its_route_carries_no_door(armed_plane, monkeypatch):
-    """Lens 4s3 (M17): an exec with no ssh route is needs=config; DOOR_ASKED_WHEN is the one guard left."""
+    """An exec with no ssh route is needs=config; DOOR_ASKED_WHEN is the one guard left."""
     monkeypatch.setenv("PROXIMO_ENABLE_EXEC", "1")
     monkeypatch.setenv("PROXIMO_CT_ALLOWLIST", "101")
     monkeypatch.delenv("PROXIMO_SSH_TARGET", raising=False)
@@ -928,7 +879,7 @@ def test_a_plan_refused_for_its_route_carries_no_door(armed_plane, monkeypatch):
 
 
 def test_a_path_that_does_not_fit_the_address_is_named_not_called_an_unreadable_map(armed_plane, monkeypatch):
-    """Lens 4s3 (M10): a path bind cannot read is the path's fault, not the map's."""
+    """A path bind cannot read is the path's fault, not the map's."""
     w = Paths()
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     row = _tiered("pve", "GET", "/nodes/{node}/qemu/{vmid}/status/current")
@@ -941,7 +892,7 @@ def test_a_path_that_does_not_fit_the_address_is_named_not_called_an_unreadable_
 
 @pytest.mark.parametrize("track", ["PROXIMO_TAINT_TRACK", "PROXIMO_TAINT_FORBID"])
 def test_the_second_look_never_replaces_a_refusal_only_the_plan_makes(armed_plane, monkeypatch, track):
-    """Lens 4s3 (pre-existing): a bad PROXIMO_NODE refuses the plan needs=config; the consult's second
+    """A bad PROXIMO_NODE refuses the plan needs=config; the consult's second
     govern cannot see that refusal, said arm on an unarmed box, and the plan told the operator to arm
     (and asked the vendor's door). Arming fixes nothing here: the config refusal stands."""
     monkeypatch.setenv("PROXIMO_NODE", "-bad")
@@ -953,7 +904,7 @@ def test_the_second_look_never_replaces_a_refusal_only_the_plan_makes(armed_plan
     row = engine.resolve("pve", "DELETE", "/nodes/{node}/storage/{storage}/content/{volume}")
     out = engine.plan(row, {}, "/nodes/{node}/storage/local-lvm/content/vm-101-disk-0", cfg=armed_plane)
     assert out["allowed"] is False and out["needs"] == "config", (out["needs"], out["reason"])
-    assert "PROXIMO_NODE" in out["reason"] and "armed" not in out["reason"], out["reason"]   # lens c1 m1
+    assert "PROXIMO_NODE" in out["reason"] and "armed" not in out["reason"], out["reason"]
     assert "vendor_door" not in out, out["vendor_door"]
     assert [c for c in w.door_calls if "path" in c[2]] == []
 
@@ -962,10 +913,10 @@ def test_the_second_look_never_replaces_a_refusal_only_the_plan_makes(armed_plan
                                               ("consent", "PROXIMO_TAINT_REQUIRE_CONSENT", "1")])
 def test_an_armed_plan_refused_for_its_node_keeps_that_refusal_and_names_the_wall_beside_it(
         armed_plane, monkeypatch, wall, env, value):
-    """Lens c1 (m2/m4): armed, a session marked before the plan, a bad PROXIMO_NODE. The second look said
+    """Armed, a session marked before the plan, a bad PROXIMO_NODE. The second look said
     needs=taint (or consent, and asked the vendor's door). The config refusal stands; the wall the
     session would meet next is said beside it, once, and the answer fits its ceiling."""
-    from proximo.core import spine
+    from proximo.core.engine import spine
     monkeypatch.setenv("PROXIMO_NODE", "-bad")
     monkeypatch.setenv(env, value)
     spine.mark_tainted(engine._audit_dir(None), "earlier")
@@ -978,27 +929,23 @@ def test_an_armed_plan_refused_for_its_node_keeps_that_refusal_and_names_the_wal
     assert out.get("taint_required", False) is (wall == "consent"), out    # the coupling is said, as it is true
     assert "vendor_door" not in out, out["vendor_door"]
     assert [c for c in w.door_calls if "path" in c[2]] == []
-    sent = rawdoor.finish("proximo_plan", out)
-    assert "over_cap" not in sent
-    assert len(json.dumps(sent, separators=(",", ":"), ensure_ascii=False)) <= rawdoor.CEILINGS["plan"]
 
 
 # --- a create's identity is judged on the whole list, or not at all (GHSA-qpqv-jwjc-w64q) ---------
 
 def _guest_rows(n, first=100):
     """`n` rows the shape PVE answers `GET /nodes/{node}/qemu` with (about 250 bytes a guest, so 27
-    guests are already over the 6 KiB evaluation cap)."""
+    guests are already past 6 KiB)."""
     return [{"vmid": first + i, "name": f"guest-{first + i}", "status": "running", "cpu": 0.0123456789,
              "cpus": 4, "mem": 2147483648, "maxmem": 4294967296, "disk": 0, "maxdisk": 34359738368,
              "uptime": 1234567, "netin": 123456789012, "netout": 98765432109, "diskread": 12345678901,
              "diskwrite": 10987654321, "pid": 1234567, "tags": "prod;web"} for i in range(n)]
 
 
-def test_a_guest_list_over_the_cap_never_reads_an_existing_guest_as_absent(armed_plane, monkeypatch):
+def test_a_guest_list_past_6_kib_never_reads_an_existing_guest_as_absent(armed_plane, monkeypatch):
     """The reported case: a restore planned over a guest that is there, on a node whose guest list is
-    over the evaluation cap. The vendor's row order varies, so the guest is tried at every position."""
+    past 6 KiB. The vendor's row order varies, so the guest is tried at every position."""
     rows = _guest_rows(40)
-    assert len(json.dumps(rows, separators=(",", ":"))) > rawdoor.EVALUATION_MAX_BYTES   # the list IS cut
     row = _tiered("pve", "POST", "/nodes/{node}/qemu")
     said = []
     for at in range(len(rows)):
@@ -1010,66 +957,27 @@ def test_a_guest_list_over_the_cap_never_reads_an_existing_guest_as_absent(armed
     assert said == [True] * 40
 
 
-def test_an_absent_id_is_called_absent_only_from_the_whole_list_read_by_its_key(armed_plane, monkeypatch):
-    """Over the cap and not in the part that fit: the list is read again by the compared key alone, whole,
-    and THAT read says absent. Both reads are receipted; a list under the cap is read once, as before."""
+def test_an_absent_id_is_called_absent_from_the_whole_list_read_once(armed_plane, monkeypatch):
+    """A 40-guest list is read once, whole, and receipted once: an id it lacks is absent, the last row is
+    there with its row as the plan shows it, and a 3-guest list is read once too."""
     w = Twin(_guest_rows(40))
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
     row = _tiered("pve", "POST", "/nodes/{node}/qemu")
     out = engine.plan(row, {"vmid": "999"}, "/nodes/pve1/qemu", cfg=armed_plane)
     assert out["current"].items() >= {"creates": True, "exists": False, "compared": ["vmid"]}.items()
-    assert w.calls == [("GET", "/nodes/pve1/qemu", {})] * 2
-    assert [(r["action"], r["outcome"]) for r in _rows()] == [("core.execute", "ok")] * 2
-    out = engine.plan(row, {"vmid": "139"}, "/nodes/pve1/qemu", cfg=armed_plane)    # the last row: cut the first time
+    assert w.calls == [("GET", "/nodes/pve1/qemu", {})]
+    assert [(r["action"], r["outcome"]) for r in _rows()] == [("core.execute", "ok")]
+    out = engine.plan(row, {"vmid": "139"}, "/nodes/pve1/qemu", cfg=armed_plane)    # the last row of the 40
+    # `_guest_rows`' row 139, whole
     assert out["current"].items() >= {"creates": True, "exists": True, "compared": ["vmid"],
-                                      "existing": {"vmid": 139}}.items()
+                                      "existing": _guest_rows(40)[39]}.items()
     small = Twin(_guest_rows(3))
     monkeypatch.setattr(engine, "_client", lambda product, c=None: small)
     out = engine.plan(row, {"vmid": "999"}, "/nodes/pve1/qemu", cfg=armed_plane)
     assert out["current"].items() >= {"creates": True, "exists": False}.items() and len(small.calls) == 1
 
 
-def test_a_list_still_over_the_cap_by_its_key_alone_claims_nothing(armed_plane, monkeypatch):
-    """A node with more guests than fit even as bare ids: the plan says the list was read in part, with
-    the counts, and carries no `exists` at all. A guest in the part that was read is still there."""
-    rows = _guest_rows(4000)
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(rows))
-    row = _tiered("pve", "POST", "/nodes/{node}/qemu")
-    out = engine.plan(row, {"vmid": "4099", "force": 1}, "/nodes/pve1/qemu", cfg=armed_plane)
-    cur = out["current"]
-    assert "exists" not in cur and "creates" not in cur
-    assert cur["total"] == 4000 and 0 < cur["returned"] < 4000
-    assert "read in part" in cur["why"] and out["noop"] is False and out["change"] == {}
-    out = engine.plan(row, {"vmid": "100"}, "/nodes/pve1/qemu", cfg=armed_plane)
-    assert out["current"].items() >= {"creates": True, "exists": True}.items()
-
-
-def test_a_second_read_that_fails_leaves_the_plan_claiming_nothing(armed_plane, monkeypatch):
-    class Once(Twin):
-        def call(self, method, path, params=None):
-            if path != DOOR_READ and len(self.calls) >= 1:
-                self.calls.append((method, path, dict(params or {})))
-                raise _http(500)
-            return super().call(method, path, params)
-    w = Once(_guest_rows(40))
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    row = _tiered("pve", "POST", "/nodes/{node}/qemu")
-    out = engine.plan(row, {"vmid": "139"}, "/nodes/pve1/qemu", cfg=armed_plane)
-    assert len(w.calls) == 2 and "exists" not in out["current"] and "read in part" in out["current"]["why"]
-    assert "pve.invalid" not in json.dumps(out)
-
-
-def test_a_collection_read_in_part_is_never_counted_from_the_part(armed_plane, monkeypatch):
-    """A PUT whose read is the collection: the total is the vendor's row count, never the rows that fit."""
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(_guest_rows(40)))
-    monkeypatch.setattr(engine, "_read_of", lambda row: (engine.resolve("pve", "GET", "/nodes/{node}/qemu"),
-                                                        "/nodes/{node}/qemu", None, None))
-    row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
-    out = engine.plan(row, {"memory": "1"}, CONFIG, cfg=armed_plane)
-    assert out["current"]["total"] == 40 and out["current"]["returned"] < 40 and out["current"]["collection"] is True
-
-
-# --- the lens on that fix (2026-11-27): each of these was a fault it planted that stayed green, or a hole it found ---
+# --- each of these was a fault it planted that stayed green, or a hole it found ---
 
 @pytest.mark.parametrize("given", ["0101", " 101", "+101", 101, "101"])
 def test_identity_is_compared_on_what_the_call_sends(armed_plane, monkeypatch, given):
@@ -1082,7 +990,7 @@ def test_identity_is_compared_on_what_the_call_sends(armed_plane, monkeypatch, g
         monkeypatch.setattr(engine, "_client", lambda product, c=None, w=w: w)
         out = engine.plan(row, {"vmid": given, "force": 1}, "/nodes/pve1/qemu", cfg=armed_plane)
         assert out["current"]["exists"] is True, (given, n)
-        # found in the part read, on the cast value: one read and the whole row, never a second look
+        # found on the cast value: one read and the whole row
         assert len(w.calls) == 1 and out["current"]["existing"]["name"] == "guest-101", (given, n)
 
 
@@ -1095,45 +1003,6 @@ def test_a_row_in_the_part_read_answers_as_a_whole_list_does_with_one_read(armed
         answers.append(engine.plan(row, {"vmid": "101"}, "/nodes/pve1/qemu", cfg=armed_plane)["current"])
         assert len(w.calls) == 1
     assert answers[0] == answers[1] and answers[0]["existing"]["name"] == "guest-101"
-
-
-def test_the_second_look_asks_by_the_arguments_never_by_the_part_read(armed_plane, monkeypatch):
-    """The part read cannot say which keys the rest carries. A first row over the cap alone leaves an empty
-    part, and an id only a row beyond the cut carries is still an identity: both are judged whole."""
-    row = _tiered("pve", "POST", "/nodes/{node}/qemu")
-    rows = _guest_rows(5)
-    rows[0]["tags"] = "x" * 7000                                          # one row over the 6 KiB cap
-    w = Twin(rows)
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    out = engine.plan(row, {"vmid": "104"}, "/nodes/pve1/qemu", cfg=armed_plane)
-    assert out["current"].items() >= {"exists": True, "compared": ["vmid"]}.items() and len(w.calls) == 2
-    def only_the_last_has_a_vmgenid(n):
-        rows = _guest_rows(n)
-        rows[-1]["vmgenid"] = "gen-7"
-        return rows
-    said = []
-    for n in (3, 40):
-        monkeypatch.setattr(engine, "_client", lambda product, c=None, n=n: Twin(only_the_last_has_a_vmgenid(n)))
-        out = engine.plan(row, {"vmid": "999", "vmgenid": "gen-7"}, "/nodes/pve1/qemu", cfg=armed_plane)
-        said.append((out["current"]["exists"], out["current"]["compared"]))
-    assert said == [(True, ["vmid", "vmgenid"])] * 2
-
-
-def test_the_second_looks_are_bounded_by_what_the_address_publishes(armed_plane, monkeypatch):
-    """An id-like name the address does not publish gets no look and the plan claims nothing: 300 such
-    names made 302 fetches of one list. No POST address publishes more than three id-like parameters."""
-    most = max(len(engine._id_like(r.params)) for (_, method, _), r in engine.table().items() if method == "POST")
-    assert most == 3
-    w = Twin(_guest_rows(40))
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    row = _tiered("pve", "POST", "/nodes/{node}/qemu")
-    args = {"vmid": "999", **{f"x{i}id": "1" for i in range(300)}}
-    out = engine.plan(row, args, "/nodes/pve1/qemu", cfg=armed_plane)
-    assert "exists" not in out["current"] and "read in part" in out["current"]["why"]
-    assert len(w.calls) == 1                                     # checked before the first look, whatever the order
-    w.calls.clear()
-    out = engine.plan(row, {"vmid": "999", "storage": "tank", "x0id": "1"}, "/nodes/pve1/qemu", cfg=armed_plane)
-    assert "exists" not in out["current"] and len(w.calls) == 1
 
 
 @pytest.mark.parametrize("given", ["abc", "0x65", "1e2", None, [101], True])
@@ -1158,57 +1027,4 @@ def test_an_id_like_argument_no_row_carries_is_not_compared_and_costs_no_verdict
     row = _tiered("pve", "POST", "/nodes/{node}/qemu")
     out = engine.plan(row, {"vmid": "999", "storage": "tank"}, "/nodes/pve1/qemu", cfg=armed_plane)
     assert out["current"].items() >= {"creates": True, "exists": False, "compared": ["vmid"]}.items()
-    assert len(w.calls) == 3                                              # the list, then one look a key
-
-
-@pytest.mark.parametrize("name", ["vmid,name", "vmid ", ",vmid", "allid,", "ALL"])
-def test_a_key_name_fields_cannot_ask_for_alone_claims_nothing(armed_plane, monkeypatch, name):
-    rows = _guest_rows(40)
-    for r in rows:
-        r[name] = r["vmid"]
-    monkeypatch.setattr(engine, "_ID_KEYS", (*engine._ID_KEYS, name))
-    w = Twin(rows)
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    out = engine.plan(_tiered("pve", "POST", "/nodes/{node}/qemu"), {name: "999"}, "/nodes/pve1/qemu", cfg=armed_plane)
-    assert "exists" not in out["current"] and len(w.calls) == 1
-
-
-@pytest.mark.parametrize("second", [{"a": 1}, None, "text"])
-def test_a_second_look_that_answers_no_list_claims_nothing(armed_plane, monkeypatch, second):
-    class Two(Twin):
-        def call(self, method, path, params=None):
-            first = super().call(method, path, params)
-            return second if path != DOOR_READ and len(self.calls) >= 2 else first
-    w = Two(_guest_rows(40))
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    row = _tiered("pve", "POST", "/nodes/{node}/qemu")
-    out = engine.plan(row, {"vmid": "139"}, "/nodes/pve1/qemu", cfg=armed_plane)
-    assert "exists" not in out["current"] and "read in part" in out["current"]["why"]
-    assert '"a"' not in json.dumps(out["current"])
-
-
-def test_an_action_whose_read_is_a_list_in_part_tallies_nothing_and_keeps_its_action(armed_plane, monkeypatch):
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(_guest_rows(40)))
-    monkeypatch.setattr(engine, "_read_of", lambda row: (engine.resolve("pve", "GET", "/nodes/{node}/qemu"),
-                                                        "/nodes/{node}/qemu", "start", None))
-    row = _tiered("pve", "POST", "/nodes/{node}/qemu/{vmid}/status/start")
-    out = engine.plan(row, {}, "/nodes/pve1/qemu/101/status/start", cfg=armed_plane)
-    assert out["current"]["total"] == 40 and "tally" not in json.dumps(out["current"])
-    assert out["change"] == {"action": "start"} and out["noop"] is False
-
-
-def test_a_record_marked_cut_is_never_diffed():
-    """No mutation's read answers a record in part today (the one bearer read is no twin), so this holds
-    `_diff` directly: handed a record with a cut beside it, it shows no change and claims no no-op."""
-    row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
-    out = engine._diff(row, {"memory": "2048"}, CONFIG, {"memory": 2048}, None, cut={"total": 9})
-    assert out == {"current": {"why": "the record is over the door's cap; the change cannot be shown", "total": 9},
-                   "change": {}, "noop": False}
-
-
-def test_a_record_marked_cut_plans_without_raising(armed_plane):
-    """The same branch through `_live_state`, which reads `change` from what `_diff` answers (a KeyError, lens 3)."""
-    row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
-    out = engine._live_state(row, {"memory": "1"}, CONFIG, armed_plane, None,
-                             env={"data": {"memory": 2048}, "truncated": True})
-    assert "cannot be shown" in out["current"]["why"] and out["change"] == {} and out["noop"] is False
+    assert len(w.calls) == 1

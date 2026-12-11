@@ -15,9 +15,9 @@ import pathlib
 
 import pytest
 
-from proximo.core import engine
 from proximo.core.doors import dispatch
 from proximo.core.doors import mcp as door
+from proximo.core.engine import engine
 
 MARK = "LEDGER-ONLY-7f3a"
 
@@ -95,8 +95,8 @@ def test_the_a2a_door_never_reads_back_detail_or_exitstatus(ledger, args):
     from a2a.helpers.proto_helpers import get_data_parts, new_data_message
     from a2a.types.a2a_pb2 import SendMessageRequest
 
-    from proximo.core import principal
-    from proximo.core.doors import a2a as face
+    from proximo.core.doors.a2a import door as face
+    from proximo.core.engine import principal
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=face.build_app()), base_url="http://localhost",

@@ -43,7 +43,7 @@ def _imports_of(path: pathlib.Path, *, everywhere: bool, text: str | None = None
     """(dotted module, level, runs on import) for every import in the file: all of them for a test
     file (a test runs its function bodies), only those that run on import for a source file (what
     importing it pulls in). An import runs on import anywhere outside a function or lambda, a
-    `try`, an `if` or a class body included (the lens of 2026-10-16 planted all three and the old
+    `try`, an `if` or a class body included (a review of 2026-10-16 planted all three and the old
     rule, a direct child of the module body, called each of them lazy); the body of
     `if TYPE_CHECKING:` never runs and is lazy, its `else` runs. A relative `from .. import name`
     names a submodule too, so the aliases are expanded at every level, not only for `proximo.`.
@@ -204,9 +204,9 @@ def test_every_name_in_the_tree_is_answered_by_a_module(path):
     ("\n\nfrom proximo import tools\n", {"proximo.tools"}),
     ("\n\nfrom proximo.core import the\n", {"proximo.core.the"}),
     ("\n\nimport importlib\nm = importlib.import_module(\"proximo.server\")\n", {"proximo.server"}),
-    ("\n\nx = (\"proximo.core.engine.no_such_name\", 1)\n", {"proximo.core.engine.no_such_name"}),
+    ("\n\nx = (\"proximo.core.engine.engine.no_such_name\", 1)\n", {"proximo.core.engine.engine.no_such_name"}),
     ("\n\nimport api_coverage\n", {"api_coverage"}),
-    ("\n\ndef _p():\n    from proximo.core.errors import ProximoError\n", set()),
+    ("\n\ndef _p():\n    from proximo.core.engine.errors import ProximoError\n", set()),
     ("\n\nfrom proximo import __version__\n", set()),
     ("\n\nx = \"proximo.core.doors.mcp.main\"\n", set()),
     ("\n\nx = \"proximo.env\"\n", set()),
@@ -214,7 +214,7 @@ def test_every_name_in_the_tree_is_answered_by_a_module(path):
         "alias-of-nothing", "string-import", "string-attribute", "bare-script-import", "core-internal", "version",
         "string-that-names-a-function", "a-filename-not-a-module"])
 def test_the_control_a_planted_stale_name_is_named(plant, expect):
-    """The walk sees its own failure, for every shape the lens of 2026-10-18 planted: a 0.44
+    """The walk sees its own failure, for every shape a review of 2026-10-18 planted: a 0.44
     module at any level, a cut core file named as an alias, an alias that is merely a word in the
     package's docstring, a string-form import, a string attribute target, a bare import of a cut
     script. A core import, the version, a string naming a real function and a filename are not.
@@ -243,9 +243,9 @@ def test_the_control_a_planted_second_site_is_caught():
 # --- the perimeter has no caller of its own (step 1b, 2026-10-17) --------------------------------
 
 @pytest.mark.parametrize(("mod", "params"), [
-    ("proximo.core.perimeter.rest", ("dispatch", "record")),
-    ("proximo.core.perimeter.mcp_http", ("instance", "record")),
-    ("proximo.core.perimeter.a2a.app", ("dispatch", "record")),
+    ("proximo.core.doors.rest", ("dispatch", "record")),
+    ("proximo.core.doors.mcp_http", ("instance", "record")),
+    ("proximo.core.doors.a2a.app", ("dispatch", "record")),
 ])
 def test_the_perimeter_has_no_default_caller(mod, params):
     """`build_app` without a caller used to mean the 0.44 server. It is a TypeError: the core door

@@ -71,8 +71,8 @@ _SEMVER_LITERAL_RE = re.compile(r"(?<![\w.])v?(\d+\.\d+\.\d+)(?!\.\d)")
 # text a reader sees: comments dropped, entities decoded, tags stripped to nothing (`1<b>3</b>`
 # is 13; the tile `<div class="num">12</div><div class="label">trust controls</div>` is
 # "12trust controls"), emphasis and hyphens gone; the number before or after the label, in
-# digits or words to ninety-nine (the lens on this rule, 2026-10-19, read thirteen spellings
-# of a stale 13 as clean).
+# digits or words to ninety-nine (a review of this rule read thirteen
+# spellings of a stale 13 as clean).
 _CONTROL_TABLE_HEAD = "| Control | Defends against |"
 _UNITS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
           "fifteen sixteen seventeen eighteen nineteen").split()
@@ -110,7 +110,7 @@ def check_install_badge(text: str, current: str) -> list[str]:
 
     The badge is the first line under "Install & run": the one place a visitor looks to
     answer "what version is this". It carried the version twice, once in backticks and once
-    inside the GitHub release-tag URL, and NOTHING checked either. A mechanics lens set it
+    inside the GitHub release-tag URL, and NOTHING checked either. A review set it
     to 0.31.0 on the 0.39.1 tree and this gate still answered "copy: consistent", exit 0,
     with the whole suite green (2026-09-04).
 

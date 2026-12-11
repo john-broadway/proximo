@@ -11,8 +11,8 @@ import anyio
 
 import proximo
 from proximo.core.doors.dispatch import Core
-from proximo.core.mcpcompat import tool_input_schema
-from proximo.core.perimeter.rest import build_openapi
+from proximo.core.doors.mcpcompat import tool_input_schema
+from proximo.core.doors.rest import build_openapi
 
 
 def _tools():

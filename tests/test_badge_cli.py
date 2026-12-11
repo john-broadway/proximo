@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from proximo.core.doors import mcp
-from proximo.core.perimeter.badge import _b64url_dec, load_pins, verify_badge
+from proximo.core.doors.badge import _b64url_dec, load_pins, verify_badge
 
 PREFIX = "proximo-core badge: "
 

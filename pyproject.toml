@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "proximo-proxmox"
-version = "0.57.1"
+version = "0.58.0"
 description = "The governed client for Proxmox (PVE, PBS, PMG, PDM): plans, keeps the receipts, puts things back."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -20,7 +20,7 @@ classifiers = [
 ]
 dependencies = [
   # Official Model Context Protocol SDK — DUAL-MAJOR: one build runs 1.x (FastMCP) and
-  # 2.x (MCPServer) through the src/proximo/core/mcpcompat.py seam. The floor is MEASURED, not
+  # 2.x (MCPServer) through the src/proximo/core/doors/mcpcompat.py seam. The floor is MEASURED, not
   # inherited (2026-08-12, per-release import probes): the previously declared 1.2.0 could
   # not import proximo at all — ToolAnnotations is absent from mcp.types through 1.6, and a
   # fastmcp registration crash on union-annotated params blocks import through 1.21.0
@@ -33,7 +33,7 @@ dependencies = [
   # MOST TWO mcp majors at a time — the one our own artifacts RUN (the lock: 2.x since 0.44.0)
   # and the ONE BEHIND IT, as an upgrade window for adopters who pinned. Never three.
   # When 3.0 ships: move the lock to 3.x, move this floor to `mcp>=2,<4`, and DELETE the 1.x
-  # branches — the whole seam is one module, core/mcpcompat.py, plus 12 MCP_MAJOR branches across
+  # branches — the whole seam is one module, core/doors/mcpcompat.py, plus 12 MCP_MAJOR branches across
   # two files (measured 2026-09-21), so dropping a major is a deletion, not a refactor.
   # Carrying 1.x today is NOT inertia: upstream shipped 1.30.0 and 2.2.0 on the SAME DAY
   # (2026-09-07), so it is a maintained major, and dropping a major the vendor still cuts does
@@ -58,7 +58,7 @@ Changelog = "https://github.com/john-broadway/proximo/blob/main/CHANGELOG.md"
 # The A2A (Agent2Agent) face is OPTIONAL — the MCP core keeps zero extra deps.
 # Install with: pip install 'proximo-proxmox[a2a]'  (adds the official a2a-sdk + an ASGI server).
 # a2a-sdk[signing] pulls PyJWT for the SIGNET card-signing helpers; cryptography is used directly
-# by proximo.core.perimeter.a2a.signing — declared explicitly rather than relied on transitively.
+# by proximo.core.doors.a2a.signing — declared explicitly rather than relied on transitively.
 # The cryptography FLOOR is a security bound, not a feature floor: GHSA-g6cj-pr64-35w5 (HIGH,
 # 2026-08-03) affects >=44,<50, so >=50 is what keeps an adopter out of the vulnerable range.
 # Don't lower it — and the floor is guarded, not merely asked for: the ceiling test only checks
@@ -72,7 +72,7 @@ a2a = ["a2a-sdk[signing]>=1.1,<2", "uvicorn>=0.30,<1", "starlette>=1.7.0,<2", "c
 # The HTTP/OpenAPI face is OPTIONAL too — the full governed tool surface + trust funnel, the same
 # shared dispatch as A2A, served as plain REST for no-code clients (Open WebUI etc.). ASGI only; no a2a-sdk.
 # Install with: pip install 'proximo-proxmox[http]'
-# cryptography is for caller-badge verification (proximo.core.perimeter.badge) — ES256 JWS pins on this face.
+# cryptography is for caller-badge verification (proximo.core.doors.badge) — ES256 JWS pins on this face.
 http = ["uvicorn>=0.30,<1", "starlette>=1.7.0,<2", "cryptography>=50.0.0,<51"]
 # The MCP-over-streamable-HTTP face is OPTIONAL — the SAME server instance the stdio door runs,
 # served over the SDK's native Streamable HTTP transport behind the shared perimeter guard (no
@@ -97,7 +97,7 @@ proximo-proxmox = "proximo.core.doors.mcp:main"   # alias matching the PyPI dist
 proximo-core = "proximo.core.doors.cli:main"
 proximo-mcp-http = "proximo.core.doors.mcphttp:main"   # MCP over streamable HTTP (needs [mcp-http])
 proximo-http = "proximo.core.doors.http:main"           # REST, with an OpenAPI document (needs [http])
-proximo-a2a = "proximo.core.doors.a2a:main"             # an A2A agent with a signed card (needs [a2a])
+proximo-a2a = "proximo.core.doors.a2a.door:main"        # an A2A agent with a signed card (needs [a2a])
 
 # [tool.uv] carried `constraint-dependencies = ["mcp>=1.24,<2"]` from the dual-support port
 # (0.39.0) until 0.44.0: the published metadata admitted 1.x AND 2.x, but our own artifacts

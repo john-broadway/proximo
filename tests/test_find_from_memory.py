@@ -16,10 +16,11 @@ import sqlite3
 
 import pytest
 
-from proximo.core import apitree, engine, memory, rawdoor, spine, wire
 from proximo.core.doors import mcp
-from proximo.core.errors import ProximoError
-from proximo.core.ledger import LedgerConfig
+from proximo.core.engine import engine, memory, rawdoor, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.engine.ledger import LedgerConfig
+from proximo.core.vendor import apitree, wire
 from test_memory import BOX, LISTS, _Wire
 from test_memory_pbs import BOX as PBS_BOX
 from test_memory_pbs import PBS
@@ -530,28 +531,7 @@ def _big_estate(monkeypatch, n=40):
     _feed(("/cluster/resources",))
 
 
-def test_the_whole_answer_fits_the_default_cap(box, monkeypatch):
-    _big_estate(monkeypatch)
-    out = mcp.find(BIG, limit=25)
-    n, body = _size(out)
-    assert rawdoor.fits(n, body), f"{n} bytes"
-    block = out["memory"][0]
-    assert block["paths"], "the path is what the block is for: one stays"
-    for p in block["paths"]:
-        assert p.startswith("GET /nodes/pve1/lxc/") and p.endswith(("/status/current", "/config"))
-    assert out.get("truncated") is True
-
-
-def test_a_cut_block_says_how_much_it_shows(box, monkeypatch):
-    _big_estate(monkeypatch)
-    out = mcp.find(BIG, limit=25)
-    assert _within(out)
-    block = out["memory"][0]
-    shown = block.get("matches_shown", len(block.get("matches", [])))
-    assert shown < memory.WHERE_SHOWN or "paths_shown" in block
-
-
-# --- lens 1 (2026-11-06): a gone target, the shed branches pinned ---------------------------------
+# --- a gone target, the shed branches pinned ---------------------------------
 
 def _gone_105(monkeypatch):
     """lxc 105 listed, then a whole read without it: memory knows it, gone, with no path to read."""
@@ -581,12 +561,6 @@ def test_a_gone_target_never_marks_the_session(box, monkeypatch):
     assert not spine.is_tainted(audit_dir), "marked by a find that showed no guest text"
 
 
-def test_no_match_in_the_block_carries_its_own_paths(box, vendor):
-    _feed()
-    block = mcp.find("pve1")["memory"][0]
-    assert block["matches"] and all("paths" not in m for m in block["matches"])
-
-
 def _digit_estate(monkeypatch):
     """Digits are a token each: eight guests named `migrate`, each on a node with a 64-digit name, so
     the token cap binds and the paths themselves must be shed (the branch the first cut never ran)."""
@@ -599,20 +573,6 @@ def _digit_estate(monkeypatch):
     _feed(("/cluster/resources",))
 
 
-@pytest.mark.parametrize("fence", ["0", "1"])
-def test_a_block_sheds_its_paths_whole_to_fit(box, monkeypatch, fence):
-    monkeypatch.setenv("PROXIMO_TAINT_FENCE", fence)
-    _digit_estate(monkeypatch)
-    out = mcp.find("lxc migrate", limit=25)
-    n, body = _size(out)
-    assert rawdoor.fits(n, body), f"{n} bytes, {rawdoor.estimate_tokens(body)} tokens"
-    block = out["memory"][0]
-    assert block["matches_shown"] == 0 and "matches" not in block
-    assert block["paths_shown"] == len(block["paths"]) >= 1
-    for p in block["paths"]:
-        assert engine.resolve("pve", "GET", p.split(" ", 1)[1]).access == "read"
-
-
 def test_the_door_serves_no_block_without_a_path_whatever_the_seam_says(box, vendor, monkeypatch):
     """`resolve` finds nothing pathless now; the door's own guard is pinned in case it ever does."""
     monkeypatch.setattr(memory, "resolve", lambda *a, **k: {"source": "memory", "verdict": "found",
@@ -620,19 +580,7 @@ def test_the_door_serves_no_block_without_a_path_whatever_the_seam_says(box, ven
     assert "memory" not in mcp.find("lxc 105")
 
 
-def test_under_a_cap_too_small_for_one_path_the_block_goes_whole():
-    """The last resort (unreachable at the cap floors): a block still over the cap with one path left
-    is dropped whole (it was kept at one path before), never cut, and the
-    answer is the one memory-off gives."""
-    found = {"matches": [{"plane": "pve", "method": "GET", "path": "/version", "access": "read"}]}
-    block = {"source": "memory", "verdict": "found", "paths": ["GET /nodes/pve1/lxc/105/status/current",
-                                                               "GET /nodes/pve1/lxc/105/config"],
-             "matches": [{"kind": "lxc", "id": "105"}]}
-    out = mcp._shape(found, cap=rawdoor.Cap(64, None), recalled=[block])
-    assert "memory" not in out and out == mcp._shape(found, cap=rawdoor.Cap(64, None))
-
-
-# --- lens 2 (2026-11-06): an id is never answered by a name; one query decides --------------------
+# --- an id is never answered by a name; one query decides --------------------
 
 def _estate(monkeypatch, *readings):
     """Feed `/cluster/resources` once per reading, in order: what memory holds after the last."""
@@ -691,28 +639,7 @@ def test_a_feed_racing_the_find_never_marks_or_receipts_an_unserved_block(box, m
     assert len(_recalls()) - n == int(served), "a recall row iff served"
 
 
-def test_shedding_keeps_the_best_match_first(box, monkeypatch):
-    _big_estate(monkeypatch)
-    whole = memory.where(_ledger(), "pve", BOX, BIG, receipt=False)["matches"]
-    out = mcp.find(BIG, limit=25)
-    assert _within(out)
-    block = out["memory"][0]
-    if block.get("matches"):
-        assert block["matches"][0]["id"] == whole[0]["id"]
-    assert block["paths"][0] == whole[0]["paths"][0]
-
-
-def test_shed_descriptions_leave_from_the_end(box, vendor):
-    found = {"matches": [{"plane": "pve", "method": "GET", "path": "/version", "access": "read"}]}
-    block = {"source": "memory", "verdict": "found", "paths": ["GET /nodes/pve1/lxc/105/status/current"],
-             "matches": [{"kind": "lxc", "id": str(i), "name": "n" * 150} for i in range(5)]}
-    out = mcp._shape(found, recalled=[block])
-    assert _within(out)
-    kept = out["memory"][0].get("matches", [])
-    assert [m["id"] for m in kept] == [str(i) for i in range(len(kept))]
-
-
-# --- lens 3 (2026-11-07): a word of digits is an id ------------------------------------------------
+# --- a word of digits is an id ------------------------------------------------
 
 def test_find_never_hands_a_longer_id_for_an_id_memory_lacks(box, monkeypatch):
     _estate(monkeypatch, [NODE, {"id": "lxc/1050", "type": "lxc", "vmid": 1050, "node": "pve1", "name": "app",
@@ -754,7 +681,7 @@ def test_anything_but_kind_and_target_exactly_is_no_block(box, vendor, words):
 
 
 def test_a_vendor_id_ranks_before_a_name_that_spells_it(box, monkeypatch):
-    """Both are the vendor's facts: the node's id first, the guest that took its name after (lens 6:
+    """Both are the vendor's facts: the node's id first, the guest that took its name after (
     hiding the name let a gone or pathless id hide a live guest)."""
     squat = {"id": "lxc/300", "type": "lxc", "vmid": 300, "node": "pve1", "name": "pve1", "status": "running"}
     _estate(monkeypatch, [NODE, squat])
@@ -786,7 +713,7 @@ def test_digits_are_an_id_or_nothing(box, monkeypatch):
     assert mcp.find("lxc 300")["memory"][0]["paths"][0] == "GET /nodes/pve1/lxc/300/status/current"
 
 
-# --- lens 7 (2026-11-07): find shows only what it can hand a path for --------------------------------
+# --- find shows only what it can hand a path for --------------------------------
 
 def test_find_shows_only_rows_with_a_path_and_the_first_path_is_the_first_match(box, monkeypatch):
     media = {"id": "lxc/108", "type": "lxc", "vmid": 108, "node": "pve1", "name": "media", "status": "running"}
@@ -799,7 +726,7 @@ def test_find_shows_only_rows_with_a_path_and_the_first_path_is_the_first_match(
 
 
 def test_a_pathless_row_never_marks_the_session(box, monkeypatch):
-    """Only rows find can serve are rendered, so only they can mark (lens 7: the cap cut the one row
+    """Only rows find can serve are rendered, so only they can mark (the cap cut the one row
     with a path after gone rows had marked the session)."""
     w = _Wire({**LISTS, "/cluster/resources": [NODE], "/storage": [{"storage": "media", "type": "dir"}]})
     monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
@@ -827,80 +754,9 @@ def _served_matches(block):
     return json.loads(told["data"]) if isinstance(told, dict) else told
 
 
-@pytest.mark.parametrize("fence", ["0", "1"])
-def test_a_capped_pbs_block_never_hands_a_snapshots_path_without_its_args(pbs_box, monkeypatch, fence):
-    """Two groups in one store share one snapshots path. The block names it once, and
-    never hands it out without the `args`-carrying match that says which group it reads."""
-    w = _PbsWire(TWO_GROUPS)
-    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
-    for p, args in (("/admin/datastore/tank/groups", {}), ("/admin/datastore/tank/groups", {"ns": "prod"}),
-                    ("/admin/datastore/cold/groups", {})):
-        engine.execute(engine.resolve("pbs", "GET", p), dict(args), path=p)
-    monkeypatch.setenv("PROXIMO_TAINT_FENCE", fence)
-    whole = mcp._recall("105", "pbs")
-    assert whole and [b["plane"] for b in whole] == ["pbs"]
-    assert whole[0]["paths"] == ["GET /admin/datastore/cold/snapshots", "GET /admin/datastore/tank/snapshots"]
-    full = len(json.dumps(mcp._shape({"matches": []}, recalled=mcp._recall("105", "pbs")), separators=(",", ":")))
-    shrank = False
-    for n in range(full, 63, -16):
-        out = mcp._shape({"matches": []}, cap=rawdoor.Cap(n, None), recalled=mcp._recall("105", "pbs"))
-        assert _within(out, rawdoor.Cap(n, None)), n
-        if "memory" not in out:                                          # dropped whole
-            continue
-        [block] = out["memory"]
-        paths = block["paths"]
-        assert paths and len(paths) == len(set(paths)), (n, paths)
-        served = _served_matches(block)
-        for p in paths:
-            store = _store_of(p)
-            assert store is not None, p
-            assert any(m.get("args") and m.get("store") == store for m in served), (n, p, served)
-        shrank = shrank or len(paths) < 2
-    assert shrank or fence == "1", "the sweep never cut the block: the test looked at nothing"
-
-
 def _plain_block(plane, paths, names):
     return {"plane": plane, "source": "memory", "verdict": "found", "paths": list(paths),
             "matches": [{"plane": plane, "kind": "thing", "id": n, "name": n * 30} for n in names]}
-
-
-def test_two_blocks_shed_descriptions_last_block_first_then_paths_and_each_keeps_one():
-    """The cross-block order as built: every plain description (last block first) before any path,
-    paths from the last block first, and every block keeps one path."""
-    found = {"matches": [{"plane": "pve", "method": "GET", "path": "/version", "access": "read"}]}
-    pve_paths = [f"GET /nodes/pve1/lxc/{i}/status/current" for i in (101, 102, 103)]
-    pbs_paths = [f"GET /admin/datastore/{s}/status" for s in ("aa", "bb", "cc")]
-
-    def shaped(n):
-        blocks = [_plain_block("pve", pve_paths, "abc"), _plain_block("pbs", pbs_paths, "xyz")]
-        out = mcp._shape(found, cap=rawdoor.Cap(n, None), recalled=blocks)
-        assert "memory" not in out or _within(out, rawdoor.Cap(n, None)), n
-        return out.get("memory", [])
-
-    full = len(json.dumps(mcp._shape(found, recalled=[_plain_block("pve", pve_paths, "abc"),
-                                                      _plain_block("pbs", pbs_paths, "xyz")]),
-                          separators=(",", ":")))
-    seen = set()
-    for n in range(full, 31, -8):
-        blocks = shaped(n)
-        assert [b["plane"] for b in blocks] in (["pve", "pbs"], ["pve"], []), n   # dropped whole, last first
-        seen.add(("dropped", len(blocks)))
-        if len(blocks) < 2:
-            continue
-        pve, pbs = blocks
-        assert pve["plane"] == "pve" and pbs["plane"] == "pbs"
-        assert len(pve["paths"]) >= 1 and len(pbs["paths"]) >= 1, (n, pve["paths"], pbs["paths"])
-        if "paths_shown" in pve or "paths_shown" in pbs:
-            assert "matches" not in pve and "matches" not in pbs, n          # descriptions all went first
-        if "matches_shown" in pve:
-            assert "matches" not in pbs, n                                  # the last block's went before
-        if "paths_shown" in pve:
-            assert pbs["paths"] == pbs_paths[:1], n                         # the last block's paths went before
-        seen.add(("pbs-desc-cut", "matches_shown" in pbs and "matches_shown" not in pve))
-        seen.add(("pbs-path-cut", "paths_shown" in pbs and "paths_shown" not in pve))
-        seen.add(("floor", pve["paths"] == pve_paths[:1] and pbs["paths"] == pbs_paths[:1]))
-    assert {("pbs-desc-cut", True), ("pbs-path-cut", True), ("floor", True), ("dropped", 1),
-            ("dropped", 0)} <= seen, seen
 
 
 def test_one_recall_row_per_plane_block(box, vendor, pbs_box, pbs_vendor):
@@ -939,35 +795,6 @@ def _floor_bytes(blocks):
     return _size(mcp._shape(FOUND, recalled=blocks))[0]
 
 
-def test_a_block_over_the_cap_at_its_floor_goes_whole():
-    """(a) The live shape under a cap smaller than its floor: no partial PBS block, within the cap,
-    and the answer memory-off gives."""
-    cap = rawdoor.Cap(_floor_bytes([_group_block()]) - 40, None)
-    assert _within(mcp._shape(FOUND, cap=cap)), "the control: the addresses alone fit this cap"
-    out = mcp._shape(FOUND, cap=cap, recalled=[_group_block()])
-    assert "memory" not in out and _within(out, cap)
-    assert out == mcp._shape(FOUND, cap=cap)
-
-
-def test_only_the_block_too_big_at_its_floor_goes():
-    """(b) PVE fits, PBS's floor does not: PVE stays, PBS goes whole, the answer is within the cap."""
-    big = _group_block(4)
-    cap = rawdoor.Cap(_floor_bytes([_pve_block()]) + 60, None)
-    assert _floor_bytes([_pve_block(), big]) > cap.bytes, "the PBS floor must not fit beside PVE"
-    out = mcp._shape(FOUND, cap=cap, recalled=[_pve_block(), big])
-    assert [b["plane"] for b in out["memory"]] == ["pve"] and _within(out, cap)
-    assert out["memory"][0]["paths"] == ["GET /nodes/pve1/lxc/105/status/current"]
-
-
-def test_an_answer_that_fits_keeps_its_blocks():
-    """(c) The control: a cap the whole answer fits keeps both blocks, nothing cut."""
-    blocks = [_pve_block(), _group_block(4)]
-    cap = rawdoor.Cap(_floor_bytes(blocks) + 16, None)
-    out = mcp._shape(FOUND, cap=cap, recalled=blocks)
-    assert [b["plane"] for b in out["memory"]] == ["pve", "pbs"] and _within(out, cap)
-    assert len(out["memory"][1]["matches"]) == 4 and "truncated" not in out
-
-
 # --- PDM: every match names its remote, and every path carries it ----------------------------------
 
 def test_the_pdm_plane_answers_a_vmid_with_one_block_whose_matches_name_their_remotes(pdm_box, pdm_vendor):
@@ -977,7 +804,8 @@ def test_the_pdm_plane_answers_a_vmid_with_one_block_whose_matches_name_their_re
     assert [(m["plane"], m["kind"], m["id"], m["remote"]) for m in block["matches"]] == [
         ("pdm", "qemu", "105", "alpha"), ("pdm", "lxc", "105", "beta")]
     assert block["paths"] == ["GET /pve/remotes/alpha/qemu/105/status", "GET /pve/remotes/beta/lxc/105/status"]
-    assert all("paths" not in m for m in block["matches"])          # the block's paths carry them, in rank order
+    assert [m["paths"] for m in block["matches"]] == [["GET /pve/remotes/alpha/qemu/105/status"],
+                                                      ["GET /pve/remotes/beta/lxc/105/status"]]   # each match whole
 
 
 def test_the_pdm_plane_answers_the_vendors_one_string_id_with_that_one_thing(pdm_box, pdm_vendor):
@@ -1071,44 +899,3 @@ def _many_remotes(n=6):
             {"id": f"remote/{r}/guest/105", "type": "qemu", "vmid": 105, "name": f"guest-of-{r}" * 3, "node": "n1",
              "status": "running"}]
     return names, bodies
-
-
-@pytest.mark.parametrize("fence", ["0", "1"])
-def test_a_capped_pdm_block_sheds_whole_matches_and_never_a_path_without_its_remote(pdm_box, monkeypatch, fence):
-    """Every match names its remote and every path carries it (`/pve/remotes/<remote>/...`). Under every cap
-    the block sheds whole matches (each one served is one memory gave, its remote with it), and every
-    path it still hands out is one memory gave, naming a remote memory gave."""
-    names, bodies = _many_remotes()
-    _pdm_vendor(monkeypatch, bodies)
-    _feed_pdm(("/remotes/remote", *(f"/pve/remotes/{r}/resources" for r in names)))
-    monkeypatch.setenv("PROXIMO_TAINT_FENCE", fence)
-    whole = mcp._recall("105", "pdm")
-    assert whole and [b["plane"] for b in whole] == ["pdm"]
-    full_paths = whole[0]["paths"]
-    assert len(full_paths) >= 2 and all(any(f"/pve/remotes/{r}/" in p for r in names) for p in full_paths)
-    full_matches = whole[0]["matches"] if isinstance(whole[0]["matches"], list) else None
-    if fence == "0":
-        assert full_matches and all(m["remote"] in names for m in full_matches)
-        # a match's `age_seconds` is the clock's, not memory's: each recall below stamps its own, and a second
-        # that ticked over between two recalls failed this test on a hosted runner (2026-11-26). Compared without it.
-        served_full = [{k: v for k, v in m.items() if k not in ("paths", "age_seconds")} for m in full_matches]
-    found = {"matches": []}
-    full = len(json.dumps(mcp._shape(found, recalled=mcp._recall("105", "pdm")), separators=(",", ":")))
-    cut_matches = cut_paths = False
-    for n in range(full, 63, -8):
-        out = mcp._shape(found, cap=rawdoor.Cap(n, None), recalled=mcp._recall("105", "pdm"))
-        assert _within(out, rawdoor.Cap(n, None)), n
-        if "memory" not in out:                                       # dropped whole
-            assert out == mcp._shape(found, cap=rawdoor.Cap(n, None)), n
-            continue
-        [block] = out["memory"]
-        paths = block["paths"]
-        assert paths and set(paths) <= set(full_paths) and len(paths) == len(set(paths)), (n, paths)
-        assert paths == full_paths[:len(paths)], (n, paths)                   # from the end, rank order kept
-        if fence == "0" and isinstance(block.get("matches"), list):
-            assert all({k: v for k, v in m.items() if k != "age_seconds"} in served_full
-                       for m in block["matches"]), n                           # each match whole, its remote with it
-            assert all(isinstance(m.get("age_seconds"), int) for m in block["matches"]), n
-            cut_matches = cut_matches or len(block["matches"]) < len(served_full)
-        cut_paths = cut_paths or len(paths) < len(full_paths)
-    assert cut_paths and (cut_matches or fence == "1"), "the sweep never cut the block: the test looked at nothing"

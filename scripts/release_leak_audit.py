@@ -60,7 +60,7 @@ DENY_BASENAMES: tuple[str, ...] = ("CLAUDE.md", "POSITIONING.md", "LANDSCAPE.md"
                                    "CEILING.md", "LAB.md")
 # Denied by EXACT PATH. `scripts/reach.py` + `tests/test_reach.py` = internal tooling hardcoded to our
 # own accounts, of no use to an adopter; kept internal by John's call 2026-08-13. The test rides with
-# the module because it imports it. By path, never by basename: 0.49.0's restored `core/reach.py` (the
+# the module because it imports it. By path, never by basename: 0.49.0's restored `core/engine/reach.py` (the
 # reach grant) shares the name, and a basename deny stripped it from the public tree, a red CI.
 DENY_PATHS: tuple[str, ...] = ("scripts/reach.py", "tests/test_reach.py")
 

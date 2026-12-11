@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from proximo.core import estate
+from proximo.core.vendor import estate
 
 RESOURCES = [
     {"id": "qemu/101", "type": "qemu", "vmid": 101, "node": "pve1", "name": "web", "status": "running",
@@ -205,12 +205,12 @@ def test_an_answer_from_an_address_the_estate_does_not_read_is_refused():
 
 
 def test_every_source_is_a_published_get():
-    from proximo.core import engine
+    from proximo.core.engine import engine
     for template in estate.SOURCES:
         assert engine.resolve("pve", "GET", template).access == "read", template
 
 
-# --- the lens (2026-10-25): a wrong shape is a failed read; views; the volume's spellings ---------------
+# --- a wrong shape is a failed read; views; the volume's spellings ---------------
 
 @pytest.mark.parametrize("answer,words", [
     (None, "NoneType"), ("x", "str"), (42, "int"), ({"data": []}, "dict"),
@@ -288,7 +288,7 @@ def test_a_volume_is_matched_by_its_name_components_on_its_storage(volid, value,
     assert bool(e.disks_using(volid)) is hit
 
 
-# --- lens 2: what a token holds, and a pending answer that cannot say which disk -------------------------
+# --- what a token holds, and a pending answer that cannot say which disk -------------------------
 
 @pytest.mark.parametrize("perms,held", [
     ({"/vms": {"VM.Audit": 1}}, True), ({"/": {"VM.Audit": 1}}, True), ({"/vms": {"VM.Audit": True}}, True),

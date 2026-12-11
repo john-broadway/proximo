@@ -8,7 +8,7 @@ Dockerfile whose stages disagree with each other. Exit 0 on MATCH, 1 on BEHIND o
 2 on UNKNOWN. Read-only; no docker needed.
 
 Why (2026-09-03): the base-image fold's "verified byte for byte against the registry" was an ad
-hoc one-liner nobody could re-run; a lens called it unverifiable. Now it is this file.
+hoc one-liner nobody could re-run; a review called it unverifiable. Now it is this file.
 """
 
 from __future__ import annotations

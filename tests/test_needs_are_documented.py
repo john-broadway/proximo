@@ -1,6 +1,6 @@
 """Every `needs` the core can put on a refusal is named where an agent and a reader look for it.
 
-Lens 2 (2026-10-18): AGENTS.md and the `Verdict` docstring listed nine values; the core produces
+A review (2026-10-18): AGENTS.md and the `Verdict` docstring listed nine values; the core produces
 eighteen (the four opt-in lanes, `arguments`, `path`, `undo`, `store`, `prove` were missing). The
 set is swept from the code: a `Refusal(...)`'s first argument, a `Verdict(...)`'s third, a `needs=`
 keyword, a `"needs":` dict key, and the opt-in lanes, which refuse under their own name.
@@ -11,7 +11,7 @@ import ast
 import re
 from pathlib import Path
 
-from proximo.core import engine, spine
+from proximo.core.engine import engine, spine
 
 ROOT = Path(__file__).parents[1]
 

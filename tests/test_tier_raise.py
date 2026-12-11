@@ -13,8 +13,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import engine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 STOP = ("pve", "POST", "/nodes/{node}/services/{service}/stop")
 
@@ -77,7 +78,7 @@ def test_the_plan_shows_the_raised_tier_and_the_authored_one():
 
 
 def test_the_executing_receipt_carries_the_raised_tier(monkeypatch, cfg):
-    from proximo.core import arm as ag
+    from proximo.core.vendor import arm as ag
     monkeypatch.setattr(ag, "arm_state", lambda cfg=None: ag.ArmGateState(True, True, None))
 
     class Rec:

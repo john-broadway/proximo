@@ -1,5 +1,5 @@
 # ruff: noqa: F811, I001  (the `plane` fixture is imported from the net tests, then used as an argument)
-"""Lens 4 against 074a14d: probes of round 4 (judging reads, two rate slots, the once-only rollback).
+"""Probes of judging reads, two rate slots, and the once-only rollback.
 
 Each finding is written as the behaviour that SHOULD hold; the held behaviours are plain tests."""
 from __future__ import annotations
@@ -13,8 +13,8 @@ from test_core_pdm_rollback_net import (  # noqa: F401
 )
 from test_net_reads_taint_nothing import INJ, Hostile, _FIXED
 
-from proximo.core import engine, safetynet, spine, undo
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, safetynet, spine, undo
+from proximo.core.engine.errors import ProximoError
 
 PVE_QEMU = GUESTS[0][4]
 PVE_LXC = GUESTS[1][4]
@@ -252,7 +252,7 @@ def test_a_net_read_keeps_nothing_in_the_store(plane, monkeypatch, tmp_path):
 
 def test_shell_snapshot_on_the_last_slot_refuses_before_the_grant_is_spent(monkeypatch, tmp_path, armed_plane):
     import test_core_shell_snapshot as ss
-    from proximo.core import shell
+    from proximo.core.vendor import shell
     monkeypatch.setenv(shell.TARGET_ENV, "pve")
     monkeypatch.setenv("PROXIMO_ENABLE_EXEC", "1")
     monkeypatch.setenv("PROXIMO_CT_ALLOWLIST", ss.CT)
@@ -287,7 +287,7 @@ def test_a_forbid_only_the_net_meets_is_shown_by_the_plan_and_refuses_before_the
 
 def test_the_shell_lanes_snapshot_walls_are_shown_and_met_before_the_grant(monkeypatch, tmp_path, armed_plane):
     import test_core_shell_snapshot as ss
-    from proximo.core import shell
+    from proximo.core.vendor import shell
     monkeypatch.setenv(shell.TARGET_ENV, "pve")
     monkeypatch.setenv("PROXIMO_ENABLE_EXEC", "1")
     monkeypatch.setenv("PROXIMO_CT_ALLOWLIST", ss.CT)
@@ -346,7 +346,7 @@ def test_a_judgement_that_cannot_finish_is_unsettled_and_receipted_never_a_crash
 
 
 def test_a_judging_read_keeps_nothing_in_the_store_and_a_callers_read_does(plane, monkeypatch, tmp_path):
-    from proximo.core import store
+    from proximo.core.engine import store
     kept = []
     monkeypatch.setenv("PROXIMO_STORE", "1")
     monkeypatch.setenv("PROXIMO_STORE_DIR", str(tmp_path / "s"))
@@ -415,7 +415,7 @@ def test_the_undo_lock_excludes_another_process_on_the_same_capture_only(tmp_pat
     import sys
     import time as _time
 
-    from proximo.core.ledger import LedgerConfig
+    from proximo.core.engine.ledger import LedgerConfig
     lcfg = LedgerConfig(audit_log_path=str(tmp_path / "audit.log"))
     (tmp_path / ".proximo-undo").mkdir()
     script = "\n".join(["import fcntl, os, sys, time",

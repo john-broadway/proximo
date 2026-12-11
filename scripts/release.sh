@@ -45,7 +45,7 @@ uv run python scripts/version_tools.py check || RC=1
 # would otherwise slip through unreviewed, since --frozen exports from whatever lock is committed.
 git diff --exit-code --stat requirements/ uv.lock || { printf 'release: requirements/ or uv.lock drifted — commit the regenerated files.\n' >&2; RC=1; }
 # lhm.plugin.json is generated (cold-start tool surface + version) — regenerate and fail on
-# drift BEFORE TOOLS.md, which derives FROM it. (Lens catch 2026-08-12: a skipped manual
+# drift BEFORE TOOLS.md, which derives FROM it. (a skipped manual
 # manifest regen let both surfaces go stale together while the TOOLS.md gate passed green.)
 uv run python scripts/gen_lobehub_manifest.py >/dev/null 2>&1 || { printf 'release: gen_lobehub_manifest.py failed\n' >&2; RC=1; }
 git diff --exit-code --stat lhm.plugin.json || { printf 'release: lhm.plugin.json drifted — commit the regenerated file.\n' >&2; RC=1; }
@@ -78,7 +78,7 @@ uv run ruff check . || RC=1   # full repo — match CI's `ruff check .` (src+tes
 uv run pyright || RC=1
 # Bare `pytest`, not `python -m pytest`: the latter puts the repo root on sys.path, so a
 # `from tests.foo import ...` passes here and fails on CI, which runs bare. CLAUDE.md names
-# this as a blind spot and this gate was using the blind form (mechanics lens, 2026-09-04).
+# this as a blind spot and this gate was using the blind form.
 uv run pytest tests/test_version_consistency.py -q || RC=1
 # THE NO-PROJECT JOB. Public CI's requirements-drift job runs this tree's tests with
 # `uv run --no-project --with pytest` (no proximo installed). From THIS dir the command lies:

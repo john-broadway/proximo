@@ -25,11 +25,12 @@ import os
 import httpx
 import pytest
 
-from proximo.core import engine, rawdoor, spine, undo, wire
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
-from proximo.core.ledger import in_flight
-from proximo.core.ledger import parse_lines as undo_parse
+from proximo.core.engine import engine, spine, undo
+from proximo.core.engine.errors import ProximoError
+from proximo.core.engine.ledger import in_flight
+from proximo.core.engine.ledger import parse_lines as undo_parse
+from proximo.core.vendor import wire
 from test_tiers_harvest import HARVESTED, bj  # the records are built, with their checks, by the build
 
 LXC_PATH = "/nodes/pve1/lxc/1201/config"
@@ -157,15 +158,13 @@ def test_a_restore_plans_the_put_that_writes_the_capture_back_with_the_current_d
 
 
 def test_a_restore_reads_a_record_bigger_than_the_answer_cap_to_diff_it(box, monkeypatch):
-    """The door reads the record to compute the change back, under the evaluation cap; only what it SHOWS
-    is capped (a 3 KB note is over the 1.125 KiB answer cap and must not be 'over the door's cap now')."""
+    """The door reads the record whole to compute the change back (a record with a 3 KB note)."""
     big = {**QEMU, "notes": "n" * 3000}
     out = _mutate(box, monkeypatch, QEMU_PATH, {"memory": "8192"}, big)
     drifted = {**big, "memory": "8192", "digest": "1111111111111111111111111111111111111111"}
     _wire(monkeypatch, drifted)
     plan = undo.restore(out["undo"]["id"], cfg=box)
     assert plan["status"] == "plan" and plan["arguments"]["memory"] == "4096"
-    assert len(json.dumps(plan, separators=(",", ":"))) <= 2000
 
 
 def test_a_restore_writes_only_what_drifted_deletes_what_was_added_and_is_itself_captured(box, monkeypatch):
@@ -430,12 +429,12 @@ def test_the_shell_door_takes_undo_as_the_method_and_the_id_as_the_path(box, mon
     assert "no capture" in capsys.readouterr().err
 
 
-# --- LENS 1 FOLD (sonnet, 2026-10-02, 6 BLOCKING): each planted against the shipped bytes ----------
+# --- the fold: each planted against the shipped bytes ----------
 
 def _rewrite_unkeyed(log: str, edit) -> None:
     """Forge the live log as a valid UNKEYED sha256 chain (the downgrade the HMAC key exists to
     catch), applying `edit` to each row's body on the way."""
-    from proximo.core import ledger as L
+    from proximo.core.engine import ledger as L
     rows = [json.loads(x) for x in open(log, encoding="utf-8") if x.strip()]
     prev = L.GENESIS_HASH
     out = []
@@ -551,7 +550,7 @@ def test_b19_a_pbs_datastore_update_now_restores(box, monkeypatch):
 def test_b19_a_typed_union_requires_only_what_every_variant_requires():
     """PVE's HA rules publish a `oneOf` keyed by `type`: `nodes` is required by node-affinity
     only. The merge kept the first variant's spec, made `nodes` required for every rule, and
-    refused a resource-affinity rule the vendor takes (lens, 2026-10-05)."""
+    refused a resource-affinity rule the vendor takes."""
     row = engine.table()[("pve", "POST", "/cluster/ha/rules")]
     engine.check_args(row, {"rule": "r1", "type": "resource-affinity", "resources": "vm:100,vm:101",
                             "affinity": "negative"})
@@ -643,7 +642,7 @@ def test_an_archived_capture_says_the_live_log_was_searched(box, monkeypatch):
     assert out["undo"]["id"]
 
 
-# --- LENS 2 FOLD (sonnet, 2026-10-02, 3 BLOCKING on the fold of lens 1) -----------------------------
+# --- the second fold (2026-10-02) -----------------------------------------------------------------
 
 def test_l2b1_a_keyed_box_with_its_key_gone_refuses_the_forgery(box, monkeypatch):
     _mutate(box, monkeypatch, QEMU_PATH, {"memory": "8192"}, QEMU)
@@ -756,7 +755,7 @@ def test_the_plans_untrusted_label_is_the_twins(box, monkeypatch):
     assert plan["status"] == "plan" and plan["untrusted"] is True and plan["channel"]
 
 
-# --- LENS 3 FOLD (sonnet, 2026-10-02, 1 BLOCKING in the second fold) --------------------------------
+# --- the fold: --------------------------------
 
 @pytest.mark.parametrize("sep", [" ", " ", "\x85"])
 def test_l3b1_a_row_holding_a_unicode_line_separator_is_one_row(box, monkeypatch, sep):
@@ -764,7 +763,7 @@ def test_l3b1_a_row_holding_a_unicode_line_separator_is_one_row(box, monkeypatch
     one-read refactor split rows with `splitlines`, which cuts on those too, so a genuine row read
     as two unparseable fragments: the restore said "not in the live log" and `audit_verify`
     accused a clean ledger."""
-    from proximo.core.ledger import AuditLedger, LedgerConfig, ledger_key
+    from proximo.core.engine.ledger import AuditLedger, LedgerConfig, ledger_key
     record = {**QEMU, "description": f"notes{sep}more"}
     out = _mutate(box, monkeypatch, QEMU_PATH, {"memory": "8192"}, record)
     cfg = LedgerConfig.from_env()
@@ -943,6 +942,33 @@ def test_an_absent_capture_whose_create_did_not_land_deletes_nothing(box, monkey
     assert w2.mutations() == [] and w.mutations() == [("POST", TOKEN_PATH, {})]
 
 
+def _empty_200() -> wire.AnswerUnread:
+    """What the wire raises for a create the vendor answered 200 with an empty body: the call ran, its answer unread."""
+    req = httpx.Request("POST", "https://pve.invalid:8006/api2/json" + TOKEN_PATH)
+    try:
+        wire._read_answer(httpx.Response(200, content=b"", request=req))
+    except wire.AnswerUnread as exc:
+        return exc
+    raise AssertionError("an empty 200 was read")
+
+
+def test_an_absent_capture_whose_create_ran_and_whose_answer_was_unread_is_put_back(box, monkeypatch):
+    """A 2xx is the vendor's word that it took the create; a body that cannot be read after it does not unmake the
+    record. The outcome row says `accepted`, and the undo is the DELETE at the path the capture names, as for `ok`:
+    never "did not land"."""
+    w = _create_wire(monkeypatch, _status_error(404), answer=_empty_200())
+    out = engine.execute(_tiered(*TOKEN_ROW), {}, cfg=box, path=TOKEN_PATH)
+    assert w.mutations() == [("POST", TOKEN_PATH, {})] and "unread" in out
+    ref = out["undo"]["id"]
+    landed = [r for r in _rows() if r["action"] == "core.execute" and r["detail"].get("capture") == ref][-1]
+    assert landed["outcome"] == "accepted" and landed["detail"]["status"] == 200
+    w2 = _wire(monkeypatch, {"privsep": 1, "expire": 0})          # the token is there
+    plan = undo.restore(ref, cfg=box)
+    assert plan["status"] == "plan" and plan["removes"] == TOKEN_PATH and plan["allowed"] is True
+    done = undo.restore(ref, cfg=box, confirm=True)
+    assert done["removes"] == TOKEN_PATH and w2.mutations() == [("DELETE", TOKEN_PATH, {})]
+
+
 def test_an_absent_capture_with_no_terminal_row_deletes_nothing(box, monkeypatch):
     """A process that died between the executing row and the terminal one: not seen to land."""
     out = engine.execute(_tiered(*TOKEN_ROW), {}, cfg=box, path=TOKEN_PATH) if _create_wire(
@@ -966,7 +992,7 @@ def test_an_absent_capture_whose_record_is_already_gone_is_a_noop_that_sends_not
 
 
 def test_a_refused_create_then_a_later_write_at_the_same_path_is_not_the_create_landing(box, monkeypatch):
-    """LENS 2026-10-08, BLOCKING: the first `_landed` accepted only `core.execute` rows and paired
+    """The first `_landed` accepted only `core.execute` rows and paired
     by intent (the path alone), so it scanned past the refused create's `core.error` row to a LATER
     PUT's ok row at the same path and undo deleted the token that had been there all along. The
     terminal rows name their capture now; the pairing is by id."""
@@ -986,7 +1012,7 @@ def test_a_refused_create_then_a_later_write_at_the_same_path_is_not_the_create_
 
 
 def test_an_absent_capture_is_put_back_once(box, monkeypatch):
-    """LENS 2026-10-08, MAJOR: nothing marked a capture restored, so `undo <id>` again deleted
+    """Nothing marked a capture restored, so `undo <id>` again deleted
     whatever was made at the path since. The second asks is refused by the ledger's own row."""
     out = engine.execute(_tiered(*TOKEN_ROW), {}, cfg=box, path=TOKEN_PATH) if _create_wire(
         monkeypatch, _status_error(404), answer=MINTED) else None
@@ -1085,12 +1111,12 @@ def test_a_failed_read_back_names_the_vendors_status(box, monkeypatch, status, s
                        cfg=box, path="/cluster/firewall/groups/g1")
     assert says in str(got.value) and "the mutation was not run" in str(got.value), str(got.value)
     if status == 401:
-        assert "expire" in str(got.value) and "revoked" in str(got.value)      # lens 3: the new words pinned
+        assert "expire" in str(got.value) and "revoked" in str(got.value)      # the new words pinned
     assert w.mutations() == []
 
 
 def test_a_restore_plans_vendor_door_never_costs_the_rest_a_byte(box, monkeypatch):
-    """Lens 3s1: undo fits the plan again at the model's cap, and the door was an ordinary key there, so
+    """Undo fits the plan again at the model's cap, and the door was an ordinary key there, so
     the halving cut `current` from 3 of 5 to 1 of 5. Now the rest is the same with the door or without."""
     rec = {"memory": "4096", "digest": "f" * 40, "description": "d" * 60}
     out = _mutate(box, monkeypatch, QEMU_PATH, {"memory": "8192"}, rec)
@@ -1100,26 +1126,15 @@ def test_a_restore_plans_vendor_door_never_costs_the_rest_a_byte(box, monkeypatc
         monkeypatch.setattr(engine, "_client", lambda product, c=None, w=w: w)
         if not with_door:
             monkeypatch.setattr(engine, "_vendor_door", lambda *a, **k: {})
-        p = undo.restore(out["undo"]["id"], cfg=box)
-        assert len(json.dumps(p, separators=(",", ":"), default=str).encode()) <= rawdoor.answer_cap().bytes
-        shown[with_door] = p
+        shown[with_door] = undo.restore(out["undo"]["id"], cfg=box)
     assert {k: v for k, v in shown[True].items() if k != "vendor_door"} == shown[False]
 
 
 def test_a_restore_plan_carries_the_vendor_door_when_there_is_room(box, monkeypatch):
-    """The other half of the test above: undo fits the door in, it does not just drop it (lens 3s2)."""
+    """The other half of the test above: undo fits the door in, it does not just drop it."""
     monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "20000")
     rec = {"memory": "4096", "digest": "f" * 40}
     out = _mutate(box, monkeypatch, QEMU_PATH, {"memory": "8192"}, rec)
     _wire(monkeypatch, {**rec, "memory": "8192", "digest": "1" * 40})
     p = undo.restore(out["undo"]["id"], cfg=box)
     assert p["status"] == "plan" and set(p["vendor_door"]) == {"verdict", "token", "why"}, p
-
-
-@pytest.mark.parametrize("door_value", [None, "may", ["never"], 0])
-def test_an_answer_with_no_door_dict_gains_no_vendor_door(door_value):
-    """Lens 3s3 (M24): a noop or an executed restore carries no door; nothing that is not a door's answer
-    is wrapped into one."""
-    fitted = {"allowed": True, "noop": True}
-    assert engine.with_vendor_door(fitted, door_value, rawdoor.answer_cap()) == fitted
-    assert "vendor_door" not in undo._fit({"allowed": True, "noop": True})

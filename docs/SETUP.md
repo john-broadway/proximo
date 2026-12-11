@@ -145,14 +145,14 @@ Example — Claude Desktop (`claude_desktop_config.json`):
 **without telling you**. If your client names this setting something else, raise that instead.
 
 Restart the client, then ask it: **"what's running on the cluster?"** It will find the address
-(`proximo_find`), read it (`proximo_read pve /cluster/resources`), and answer with lean rows and a
-total — and **change nothing**, because your token says so. Six tools do everything:
+(`proximo_find`), read it (`proximo_read pve /cluster/resources`), and answer with the rows the vendor
+returns — and **change nothing**, because your token says so. Six tools do everything:
 
 | tool | what it does |
 |---|---|
 | `proximo_find` | words to an address: a verb picks the method, the other words match the path, the vendor's description and the parameter names |
 | `proximo_plan` | the verdict for one address and the vendor's published parameters; a mutation's plan also reads the target as it stands. Mutates nothing |
-| `proximo_read` | any published GET. Lean rows and a total; `fields=all` for the vendor's rows; `since=24h` for what changed, from the door's own snapshots; `diagnose=true` on a node or guest for its health battery |
+| `proximo_read` | any published GET. The vendor's data, whole; `fields=name,status` keeps only those keys; `since=24h` for what changed, from the door's own snapshots; `diagnose=true` on a node or guest for its health battery |
 | `proximo_call` | a governed POST/PUT/DELETE. Dry-run by default; `confirm=true` runs it, armed and tiered, and waits on the task. `method=undo` puts a captured record back |
 | `audit_entries` | the ledger read back, newest first |
 | `audit_verify` | the chain walked, the first break named |
@@ -331,29 +331,8 @@ the agent's own truncation flags say when a stream is a prefix. When the wait ru
 read fails, the answer says the exit is not confirmed, carries no exit code, and gives the pid and
 the `exec-status` read to ask again. Nothing is stopped and nothing is run again.
 
-Every answer a model is handed leaves the door under a byte ceiling: 1,152 for a read, 2,048 for a
-plan or a call, 3,072 for a diagnosis. One over its ceiling is replaced by a short fixed shape (the
-verdict, the undo id, the task status, counts of what was left out), not truncated, so a command's
-output can be gone whole. Those numbers are set for a small model on a small window. On a client
-whose window is not the constraint, `PROXIMO_EXIT_MAX_BYTES` raises all three to one number, in
-whole bytes from 3072 to 65536; unset is the defaults. Set to anything else, the defaults stand,
-`proximo doctor` flags it, and the replaced answer says so on its `next` line when it has the room. A
-shell exec cut by the raw cap names that knob on its `next` line while neither raw cap is set, the dict
-with the line fits the room the engine's cap leaves after its header and note room, and the whole answer
-with it is under that cap; the line is the first thing dropped when either fails, and the exit above is
-never what drops it. The
-line's room comes out of the streams', one or two 15% steps of a cut stream (at the default cap, one
-stream of plain text keeps 547 characters without the line and 463 with it; fenced, 281 and 200).
-Raising the exit does not raise the cap below it: a read, and a shell exec's stdout and stderr, are
-still trimmed to `PROXIMO_RAW_MAX_BYTES` first (and to `PROXIMO_RAW_MAX_TOKENS` when that is set),
-so set both when a whole answer is the point of the call: both at 16384 carry 8.7 KB of command
-output whole. The refusal ceiling (512) never moves, and no argument a model sends changes any of
-this. The cap cannot go below its default, 1152 bytes and 750 tokens: a cut read still carries its
-header, the path it was called on (with a task's words and the default node, echoed within 160 bytes
-and 150 tokens together), how to narrow it, its sight line, its notes and (fenced) an empty wrapper, up
-to 1,136 bytes / 737 tokens measured over every published read with path values of any script and any
-length, with `PROXIMO_NODE` unset or 63 letters long. A smaller number is raised to the
-default and doctor names it.
+`PROXIMO_RAW_MAX_BYTES`, `PROXIMO_RAW_MAX_TOKENS` and `PROXIMO_EXIT_MAX_BYTES` are not read. A set one is
+said at each door's start and in `proximo doctor`'s flags.
 
 ---
 
@@ -598,8 +577,7 @@ Proximo checks the addresses and nothing else. It does not check a runbook's arg
 tool names or its wording, and nothing in Proximo reads a runbook to decide anything: every step a
 model takes from it goes through the same plan, tier and arm as a step the model invented. The
 text is yours and is trusted like `targets.toml`: it is not marked as untrusted data, and text
-inside it can claim anything, so keep the folder where the agent cannot write. A small model in a
-4K window holds a short runbook better than a long one: Proximo's own five are each under 1,800
+inside it can claim anything, so keep the folder where the agent cannot write. Proximo's own five are each under 1,800
 characters, and `proximo doctor` notes, as advice, each of yours that is served over that size.
 
 ---
@@ -627,9 +605,9 @@ Exit codes are the contract:
 | 0 | It executed and ended in success. A task that ends `WARNINGS: n` is a success; the answer carries `task.warnings`. `--wait 0` on a task or a guest-agent exec submits only and is 0. |
 | 2 | Refused by the spine. |
 | 3 | The caller's own mistake: bad syntax, an unconfigured estate, a retired switch still set, a mutation given neither `--confirm` nor `--plan` (its plan is printed and stderr says it did not run). |
-| 4 | The vendor answered with an error, or the request failed on the wire. A connection that never opened ran nothing. Anything else that exits 4 after a mutation may have run, a request that was sent and got no answer (a timeout, a dropped connection) included: read the target before sending it again. |
+| 4 | The vendor answered with an error, or the request failed on the wire: a connection that never opened (unreachable) ran nothing; a read that was sent and got no answer is 4 too. A mutation that was sent and got no status back is 6, not 4. |
 | 5 | It ran and failed: a task that ended any other way (`task.succeeded` is false), a guest-agent command that exited non-zero or was killed, a container command (`POST .../exec` or `.../psql`, which run to their end whatever `--wait` says) with a non-zero `returncode` other than 255. |
-| 6 | Not known to have finished: the wait ran out (`timed_out`), the status could not be read after the call (`poll_error`), or a guest command's exit carried no result. Also an answer whose task id the door could not poll, and a container command that answered 255, which is also ssh's own exit (`exit_ambiguous` in the answer). The call may be running: do not send it again before you have looked. |
+| 6 | Not known to have finished: a mutation whose request was sent and got no status back (a timeout, a reset, a dropped connection: stdout carries `ran_unknown` and its facts), the wait ran out (`timed_out`), the status could not be read after the call (`poll_error`), or a guest command's exit carried no result. Also an answer whose task id the door could not poll, and a container command that answered 255, which is also ssh's own exit (`exit_ambiguous` in the answer). The call may be running: do not send it again before you have looked. |
 
 Exit 2 and exit 4 do not prove that nothing ran: read stderr and the target before sending a
 mutation again. The answer is printed whatever the code. A read exits 0 whatever it found: a probe's or a log
@@ -748,10 +726,78 @@ closed (it rewrites that file from memory on exit, clobbering edits made while i
 
 `proximo-http` serves the six tools as `POST /tools/{name}` with an OpenAPI document at
 `/openapi.json`, for no-code clients and scripts. `proximo-a2a` serves an Agent2Agent card whose
-skills are the six tools, signed when you give it a key (`PROXIMO_A2A_SIGNING_KEY_FILE`). Both read
+skills are the six tools, signed when you give it a key (`PROXIMO_A2A_SIGNING_KEY_FILE`). An A2A
+answer is the `result` artifact: read its last part, `application/json` text, for the exact answer,
+the bytes REST writes. The data part before it is present only when it reaches a client as the
+same values (a protobuf `Struct` holds every number as a double). A call may be sent as an
+`application/json` text part as well as a data part; send an integer at or past 2^53 that way.
+When a message carries both, the text part's call is the one run; a message with more than one
+`application/json` text part is refused, and nothing runs: one message, one call. Both read
 `PROXIMO_HTTP_*` / `PROXIMO_A2A_*` (`_HOST`, `_PORT`, `_TOKEN_FILE`, `_ALLOWED_HOSTS`) with the same
 loopback-or-bearer rule. On a network door a caller may also present a signed badge naming **who**
 asked (`proximo badge mint`, pinned under `PROXIMO_CALLER_KEYS_DIR`); identity, never authority.
+
+### When a call ran and its answer cannot be written
+
+A confirmed call can run and still leave an answer no door can write: a vendor's NaN or infinity,
+a lone surrogate on an MCP frame, an answer nested deeper than a library reads, or anything else
+that fails while the answer is written. Or the vendor answers 2xx, its word that it took the
+call, with a body Proximo cannot read: nested past Python's JSON reader (about 10,000 levels on
+Python 3.13), not JSON, empty, or cut short after the status; the outcome row then says
+`accepted`, with the vendor's status and why its answer could not be read. The door then says in
+one sentence that the call ran, with its `intent` and undo capture, and whether its outcome is in
+the ledger, so the change is not sent again. A program reads the same facts without parsing the
+sentence, under one word, `ran_answer_unwritable`, with the same four fields on every door: `ran`
+(true), `intent` (the id its ledger rows carry), `undo` (its undo capture as an answer carries it,
+an object with its `id`, or null) and `recorded` (whether its outcome rows are in the ledger: the
+call's own and, for a guest command waited on, the row of its status read; when false, the
+sentence says which is missing: read the rows by its `intent`).
+
+- **REST:** status 200, since the call is done (a 5xx is what a retrying client sends again), and
+  a body of `error` (the sentence), `code` (`ran_answer_unwritable`) and the four fields. A
+  refusal has no `code` and is never 200.
+- **A2A:** the task fails; its status message holds the sentence as a text part, then a data part
+  with `code` and the four fields.
+- **MCP (stdio and HTTP):** the tool result is an error whose text has a fixed first line,
+  `ran_answer_unwritable` and the four fields as one line of JSON, then the sentence.
+- **The shell:** the sentence on stderr, and on stdout, in place of the answer, one line of JSON
+  with `code` and the four fields. The exit code is the call's own (0 when it ended in success):
+  none of the six says this truthfully, since 5 says the call failed and 6 says its end was not
+  seen, and either would send a script down the wrong path.
+
+When the number is one PVE or PMG spelled `inf`, `-inf` or `nan` (their writer's spelling, which
+is not JSON), the facts carry one more field, `text`: the vendor's body text, exactly as it sent
+it, so the caller has the vendor's own answer. It is null when the answer holds a value Proximo
+withholds, and the sentence then says the text is not shown. A read answered so gives the same
+word with `ran` (true) and `text`; on the shell it exits 0, as a read does whatever it found.
+
+### When it is not known whether a call ran
+
+When a confirmed call's request was sent and no status came back (a reset, a connection closed, a
+timeout), the vendor may have taken it. Every door then says in one sentence that it is not known
+whether the vendor took the call, with its `intent` and undo capture and the read that shows the
+target's state, and a program reads the same four fields under the word `ran_unknown`, with `ran`
+null, in the same places as above: REST status 200, the A2A data part, MCP's fixed first line,
+and the shell's line of JSON on stdout, with exit 6 (not known to have finished). Its ledger
+error row says `delivery: unknown`, and `proximo doctor` lists it under `not_known_calls`, not
+in flight. A rollback whose safety snapshot was taken first says the same, and names the snapshot in
+the sentence and as a fifth field, `snapshot`: it is on the guest either way. A call that failed
+before its request went out (a credential file it could not read) is never said to have been sent:
+its error row says `delivery: never-sent`, and it is not in flight.
+"Unreachable" is said only when nothing was sent. A ticket login the vendor refused (PMG) is said
+as that, with the login's status and never its body: the call was not sent, so it did not run.
+
+When the vendor answers an error status, every door says the vendor's own words (its status, its
+`message` and each `errors` entry by parameter, or its plain text), and a program reads the same
+facts under the word `vendor_error` (`ran` false, `status`, `message`, `errors`, and `unread` when
+the body could not be read) in REST's 502 body beside `error`, the A2A data part, MCP's fixed first
+line, and the shell's line of JSON on stdout, with exit 4. A rollback the vendor refused after its
+safety snapshot was taken gives the same, and names the snapshot in the sentence and as `snapshot`.
+
+A read whose answer cannot be written says why in one sentence (REST 502, the shell 2, an
+error on MCP and A2A), with no `code`: no call changed anything. A read whose 2xx body cannot be
+read says that the vendor answered and its answer could not be read, and why, the same on every
+door (REST 502, the shell 4, an error on MCP and A2A).
 
 ---
 

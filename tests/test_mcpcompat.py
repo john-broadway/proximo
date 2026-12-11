@@ -1,4 +1,4 @@
-"""The mcp major seam (proximo.core.mcpcompat) — proven against the INSTALLED SDK, both stubs.
+"""The mcp major seam (proximo.core.doors.mcpcompat) — proven against the INSTALLED SDK, both stubs.
 
 Every accessor test has teeth both ways: it passes on the running major's spelling AND
 raises on the other spelling's stub. A major-aware accessor that quietly succeeded on both
@@ -12,7 +12,7 @@ import importlib.metadata
 import pytest
 from packaging.version import Version
 
-from proximo.core import mcpcompat as compat
+from proximo.core.doors import mcpcompat as compat
 
 
 class _Stub:
@@ -165,7 +165,7 @@ def test_the_in_process_unknown_tool_delta_is_the_documented_one():
     same commit."""
     import anyio
 
-    from proximo.core.errors import ProximoError
+    from proximo.core.engine.errors import ProximoError
 
     srv = compat.make_server("compat-probe", version="0.0.0")
 
@@ -194,7 +194,7 @@ def test_the_in_process_unknown_tool_delta_is_the_documented_one():
 def _probe_server():
     import anyio  # noqa: F401 — asserts the runner is present for the callers below
 
-    from proximo.core.errors import ProximoError
+    from proximo.core.engine.errors import ProximoError
 
     srv = compat.make_server("compat-probe", version="0.0.0")
 
@@ -214,7 +214,7 @@ def _probe_server():
 def test_proximo_error_text_reaches_the_caller_on_both_majors():
     import anyio
 
-    from proximo.core.errors import ProximoError
+    from proximo.core.engine.errors import ProximoError
 
     srv = _probe_server()
 
@@ -251,11 +251,11 @@ def test_the_cause_walk_follows_proximo_error_rewraps_and_stops_at_a_foreign_one
     `ProximoError(...) from ProximoError` (the two shapes in the tree: vectors.py, pmg_node.py)
     keeps its text on both majors. A tool that re-wraps a caught ProximoError as a NON-Proximo
     exception hands the SDK a foreign error and, on 2.x, loses the text by the SDK's own rule:
-    that is the documented boundary (lens 2026-09-20), pinned so a future re-wrap is a visible
+    that is the documented boundary, pinned so a future re-wrap is a visible
     choice, not a silent regression of this seam."""
     import anyio
 
-    from proximo.core.errors import ProximoError
+    from proximo.core.engine.errors import ProximoError
 
     srv = compat.make_server("compat-probe", version="0.0.0")
 

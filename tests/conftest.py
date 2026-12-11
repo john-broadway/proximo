@@ -61,7 +61,7 @@ def _clear_secret_registry():
     collection time errors every test in that job before it starts (public PR #73 on the 0.43.0
     curated sha, 2026-09-20)."""
     try:
-        from proximo.core import secretfile as _secretfile
+        from proximo.core.engine import secretfile as _secretfile
     except ImportError:  # a no-project job (requirements-drift) has no registry to clear
         yield
         return
@@ -77,7 +77,7 @@ def _grants_are_written_by_another_user():
     the suite plays the operator: `spine._euid` answers a uid no test file carries. A test of the
     owner check itself patches it back to `os.geteuid`. Same lazy import as above."""
     try:
-        from proximo.core import spine as _spine
+        from proximo.core.engine import spine as _spine
     except ImportError:
         yield
         return
@@ -95,7 +95,8 @@ def armed_plane(monkeypatch, tmp_path):
     autouse fixture points at; the test wires its own answers with `engine._client`. Shared by
     the core's seam tests (task wait, plan live state), which cannot import `tests.test_spine`
     because CI's bare pytest has no `tests.` package. Imports lazily for the no-project job."""
-    from proximo.core import engine, wire
+    from proximo.core.engine import engine
+    from proximo.core.vendor import wire
     tok = tmp_path / "token"
     tok.write_text("secret-token")
     monkeypatch.setattr(engine.arm, "arm_state",
@@ -118,7 +119,7 @@ def armed_plane(monkeypatch, tmp_path):
 _DOORS = {
     "http": "proximo.core.doors.http",
     "mcp-http": "proximo.core.doors.mcphttp",
-    "a2a": "proximo.core.doors.a2a",
+    "a2a": "proximo.core.doors.a2a.door",
 }
 
 
@@ -132,10 +133,11 @@ def build_app(request):
 
 #: Every cache built from the one JSON, cleared together so a planted record reaches every reader.
 _DATA_CACHES = (
-    ("proximo.core.apitree", ("published", "raw_tree", "tree", "_rows")),
-    ("proximo.core.engine", ("table", "untrusted_addresses")),
-    ("proximo.core.search", ("descriptions", "_index", "synonyms", "_stopwords", "_known_words", "_lexical_index")),
-    ("proximo.core.diagnose", ("subjects",)),
+    ("proximo.core.vendor.apitree", ("published", "raw_tree", "tree", "_rows")),
+    ("proximo.core.engine.engine", ("table", "untrusted_addresses")),
+    ("proximo.core.engine.search",
+     ("descriptions", "_index", "synonyms", "_stopwords", "_known_words", "_lexical_index")),
+    ("proximo.core.engine.diagnose", ("subjects",)),
 )
 
 
@@ -160,7 +162,8 @@ def records(monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import build_proximo_json as bj
 
-    from proximo.core import apitree, engine
+    from proximo.core.engine import engine
+    from proximo.core.vendor import apitree
 
     def install(**texts):
         vendor, real, _ = bj.read_inputs()

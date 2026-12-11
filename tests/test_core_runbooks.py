@@ -1,4 +1,4 @@
-"""The operator's runbooks (`core/runbooks.py`): which files in the folder are served, and why not.
+"""The operator's runbooks (`core/engine/runbooks.py`): which files in the folder are served, and why not.
 
 A runbook is text a model follows, so it is held to the address rules Proximo's own five are
 tested with, made strict. Every refusal here names the runbook by its file's name and, for an
@@ -8,9 +8,9 @@ import json
 
 import pytest
 
-from proximo.core import doctor, engine, prompts, receipt, runbooks, words, wordsfile
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
+from proximo.core.engine import doctor, engine, prompts, receipt, runbooks, words, wordsfile
+from proximo.core.engine.errors import ProximoError
 
 SOUND = "# Drain a node\n\nplane: pve\n\n1. proximo_read pve GET /nodes/{node}/status, fields=\"all\".\n2. Stop.\n"
 FIVE = {fn.__name__ for fn in prompts.RUNBOOKS}
@@ -95,7 +95,7 @@ def test_every_address_is_checked_not_only_the_first():
 ])
 def test_a_template_is_the_vendors_own_spelling_or_it_refuses(written, plane):
     """A `{x}` is "some value here" to the resolver, so a made-up one would hide the address it stands
-    for behind a sibling. Found by the lens on 9ec610be."""
+    for behind a sibling."""
     assert "a template pve does not publish in that spelling" in _reason(_body(written, plane))
 
 
@@ -113,7 +113,7 @@ def test_a_vendor_api_url_refuses(written):
 
 def test_rule_2_a_long_path_is_quoted_cut():
     reason = _reason(_body("GET /" + "a" * 600))
-    assert reason.endswith("GET /" + "a" * 119) and len(reason) < 200
+    assert reason.endswith("GET /" + "a" * 600)                              # the operator's path, quoted whole
 
 
 @pytest.mark.parametrize(("address", "what"), [("GET /backup", "excluded"), ("DELETE /access/ticket", "held")])
@@ -153,7 +153,7 @@ def test_rule_4_a_sentence_may_end_after_a_path(written):
     "PATCH /nodes/{node}/status",                  # a method the table does not have
     "see /etc/network/interfaces",                 # a filesystem path: the stated cost
     "post /pools",                                 # one segment, lowercase
-    "POST to //nodes/{node}/execute",               # a doubled slash (lens 2)
+    "POST to //nodes/{node}/execute",               # a doubled slash
     "`//access/ticket`",
     "-/nodes/{node}/execute", "{/nodes/{node}/execute}", "}/nodes/{node}/execute", "(/nodes/{node}/execute)",
     "**POST** /pools",

@@ -19,7 +19,7 @@ import os
 
 import pytest
 
-from proximo.core import engine
+from proximo.core.engine import engine
 
 ADDRESSES = [
     ("pve", "/nodes/{node}/lxc/{vmid}/snapshot/{snapname}/rollback", "/nodes/pve1/lxc/105/snapshot/before/rollback"),

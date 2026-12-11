@@ -1,4 +1,4 @@
-"""WHICH ARGUMENT NAMES THE DOOR FINGERPRINTS, as a decision (lens 5, 2026-10-26).
+"""WHICH ARGUMENT NAMES THE DOOR FINGERPRINTS, as a decision.
 
 `engine._SECRET_NAME` hides a mutation's argument by its NAME. A name only sounds secret in places: `tokens` on
 an ACL entry are token IDs (which token got the role), `sshkeys` are public keys, `limit-passive-requests` has
@@ -14,8 +14,8 @@ import sys
 
 import pytest
 
-from proximo.core import engine
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
 import build_proximo_json as bj  # noqa: E402

@@ -16,8 +16,8 @@ import random
 
 import pytest
 
-from proximo.core import ledger as L
-from proximo.core.ledger import GENESIS_HASH, AuditLedger, LedgerConfig, open_ledger
+from proximo.core.engine import ledger as L
+from proximo.core.engine.ledger import GENESIS_HASH, AuditLedger, LedgerConfig, open_ledger
 
 
 def _forward(path: str) -> tuple[str, str | None]:
@@ -260,7 +260,7 @@ def test_a_long_tail_with_no_line_end_is_split_once(tmp_path, monkeypatch):
 
 
 def test_a_ledger_cut_short_in_place_is_read_again_whole(tmp_path):
-    # lens 10: without the size check, a warm cache on a file truncated on the same inode read a negative
+    # without the size check, a warm cache on a file truncated on the same inode read a negative
     # length (ValueError) instead of reading the file again
     path = str(tmp_path / "audit.log")
     with open(path, "w", encoding="utf-8") as f:
@@ -337,7 +337,7 @@ def test_a_sidecar_the_key_did_not_sign_or_that_no_longer_fits_is_read_whole(tmp
 
 
 def test_a_ledger_cut_and_grown_back_past_the_sidecar_is_read_whole(tmp_path, monkeypatch):
-    # lens 11 MINOR-3, now for the next process too: same inode, the first 4 KiB unchanged, the size not
+    # now for the next process too: same inode, the first 4 KiB unchanged, the size not
     # smaller than what was scanned; only the tail of the scanned region tells it apart
     cfg, led = _ledger(tmp_path, 400)
     path = cfg.audit_log_path
@@ -381,7 +381,7 @@ def test_without_the_key_the_sidecar_is_never_read(tmp_path, monkeypatch):
     assert L.detect_mode(cfg.audit_log_path) == "keyed" and count.n >= 120   # doctor's path: as before
 
 
-# --- lens 13 (2026-11-01): what is planted at the sidecar's name costs a whole read, never the receipt ---
+# --- what is planted at the sidecar's name costs a whole read, never the receipt ---
 
 @pytest.mark.parametrize("plant", ["fifo", "directory"])
 def test_a_fifo_or_a_directory_at_the_sidecar_costs_only_a_whole_read(tmp_path, monkeypatch, plant):
@@ -431,7 +431,7 @@ def test_a_sidecar_of_another_version_is_read_whole(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("alg", [5, 1.5, True, [1], {"a": 1}])
 def test_a_bypass_row_whose_alg_is_not_text_is_sealed_never_a_stuck_ledger(tmp_path, monkeypatch, alg):
-    # lens 14 (172a87c): "alg": 5 put a number among the kinds; sorting them for the sidecar raised on every
+    # "alg": 5 put a number among the kinds; sorting them for the sidecar raised on every
     # keyed open, the seal that would clear it included. main sealed it. ([1] and {"a": 1} raised on main too.)
     cfg, led = _ledger(tmp_path, 20)
     with open(cfg.audit_log_path, "a", encoding="utf-8") as f:
@@ -450,7 +450,7 @@ def test_a_bypass_row_whose_alg_is_not_text_is_sealed_never_a_stuck_ledger(tmp_p
                                          ("ino", "Infinity"), ("kinds", '"hmac-sha256"'), ("kinds", "[1]"),
                                          ("v", "true"), ("done", '"10"')])
 def test_a_signed_sidecar_with_a_field_of_the_wrong_shape_costs_a_whole_read(tmp_path, monkeypatch, field, value):
-    # lens 15 (21de491): a signed "done": Infinity raised OverflowError out of int() on every keyed open
+    # a signed "done": Infinity raised OverflowError out of int() on every keyed open
     cfg, led = _ledger(tmp_path, 60)
     side = cfg.audit_log_path + ".mode"
     body = json.loads(open(side, encoding="utf-8").read())
@@ -474,7 +474,7 @@ _NON_ASCII_MACS = [
 
 @pytest.mark.parametrize("planted", _NON_ASCII_MACS)
 def test_a_planted_sidecar_with_a_mac_of_the_wrong_shape_costs_a_whole_read(tmp_path, monkeypatch, planted):
-    # lens 16 (ddd608b), NO KEY NEEDED: compare_digest raises on a non-ASCII str, so {"mac":"\u00e9"} at the
+    # NO KEY NEEDED: compare_digest raises on a non-ASCII str, so {"mac":"\u00e9"} at the
     # sidecar's name stopped every receipt; main never read the name
     cfg, led = _ledger(tmp_path, 40)
     open(cfg.audit_log_path + ".mode", "wb").write(planted)
@@ -484,7 +484,7 @@ def test_a_planted_sidecar_with_a_mac_of_the_wrong_shape_costs_a_whole_read(tmp_
 
 
 def test_a_signed_sidecar_that_stops_inside_a_character_reads_the_ledger_whole(tmp_path, monkeypatch):
-    # lens 16 M1: a done of the right shape inside a multibyte character (rows carry raw UTF-8) raised
+    # a done of the right shape inside a multibyte character (rows carry raw UTF-8) raised
     # UnicodeDecodeError on every keyed open; now any failure reading on from a remembered point is main's read
     cfg = LedgerConfig(audit_log_path=str(tmp_path / "audit.log"))
     led = open_ledger(cfg)
@@ -501,7 +501,7 @@ def test_a_signed_sidecar_that_stops_inside_a_character_reads_the_ledger_whole(t
 
 
 def test_a_ledger_with_no_line_end_yet_keeps_its_sidecar_as_it_is(tmp_path, monkeypatch):
-    # lens 17 m1: at_line_start seeked to -1 before testing 0, so a point of 0 never fitted and the sidecar
+    # at_line_start seeked to -1 before testing 0, so a point of 0 never fitted and the sidecar
     # was rewritten on every open of a ledger whose only row has no line end yet
     path = tmp_path / "audit.log"
     path.write_text(json.dumps(_entry(1)), encoding="utf-8")
@@ -511,13 +511,13 @@ def test_a_ledger_with_no_line_end_yet_keeps_its_sidecar_as_it_is(tmp_path, monk
     real_write = L._sidecar_write
     monkeypatch.setattr(L, "_sidecar_write", lambda *a: writes.append(a) or real_write(*a))
     for _ in range(3):                             # counted per open: an inode compare at the end can alternate
-        _cold(monkeypatch)                         # back on some filesystems and pass on the old order (lens 18)
+        _cold(monkeypatch)                         # back on some filesystems and pass on the old order
         assert L.detect_mode(str(path), key) == "keyed"
         assert writes == [], writes
 
 
 def test_a_signed_point_of_zero_that_names_a_kind_is_refused(tmp_path, monkeypatch):
-    # lens 18 (742da0e): with at_line_start(0) true, a signed {"done": 0, "kinds": ["sha256"]} fitted any
+    # with at_line_start(0) true, a signed {"done": 0, "kinds": ["sha256"]} fitted any
     # ledger on its inode and added its lie to the whole read's answer, so every receipt refused
     cfg, led = _ledger(tmp_path, 5)
     with open(cfg.audit_log_path, "rb") as f:

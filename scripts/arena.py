@@ -16,7 +16,7 @@ from collections import Counter
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
-from proximo.core import engine, spine, undo  # noqa: E402
+from proximo.core.engine import engine, spine, undo  # noqa: E402
 
 PLANES = ("pve", "pbs", "pmg", "pdm")
 CLASSES = (

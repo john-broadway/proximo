@@ -7,7 +7,7 @@
                              PLAN's consults
               |
               v
-    src/proximo/core/proximo.json.gz   the one file the engine reads
+    src/proximo/core/vendor/proximo.json.gz   the one file the engine reads
 
 THE CHECKS RUN HERE. Every line that would do nothing (a tier key that matches no address, a taint
 line on a tunnel, a create without the twins its undo needs, a shell row the vendor now publishes,
@@ -37,13 +37,14 @@ from typing import Any
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from proximo.core import apitree, diagnose, engine, rawdoor, search, shell  # noqa: E402
-from proximo.core.engine import MUTATE, READ, TIERS, placeholders  # noqa: E402
-from proximo.core.errors import ProximoError  # noqa: E402
+from proximo.core.engine import diagnose, engine, rawdoor, search  # noqa: E402
+from proximo.core.engine.engine import MUTATE, READ, TIERS, placeholders  # noqa: E402
+from proximo.core.engine.errors import ProximoError  # noqa: E402
+from proximo.core.vendor import apitree, shell  # noqa: E402
 
 RECORDS = ROOT / "records"
 VENDOR = RECORDS / "vendor.json.gz"
-OUT = ROOT / "src" / "proximo" / "core" / "proximo.json.gz"
+OUT = ROOT / "src" / "proximo" / "core" / "vendor" / "proximo.json.gz"
 SCHEMA = 1
 #: The authored inputs, by the name their refusals use.
 AUTHORED = ("tiers.toml", "taint.toml", "secrets.toml", "undo.toml", "shell.toml", "diagnose.toml", "vocab.toml",
@@ -431,7 +432,7 @@ def task_status(r: dict, index: dict[tuple[str, str, str], dict]) -> str | None:
 def merged_secret(own: dict | None, twin: dict | None) -> dict | None:
     """A mutation's answer is governed by its OWN line merged with its read twin's: the twin's
     drops still withhold a mutation that echoes its resource, bearer comes from the own line alone
-    (lens 2 N1: an own bearer line replaced the twin's `password` drop wholesale). A read's rule is
+    (an own bearer line replaced the twin's `password` drop wholesale). A read's rule is
     its own line; a mutation with no own line is governed by the twin's."""
     if own is None or twin is None:
         return twin if own is None else own
@@ -535,7 +536,7 @@ CONSULT_WHY_WORDS = 8
 
 def consults(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, str]:
     """`consult.toml`'s `[consult]` table: per mutation address, the judge its plan consults
-    (`proximo.core.consult.JUDGES`) and why. The reads are the judge's, declared in code; the line
+    (`proximo.core.engine.consult.JUDGES`) and why. The reads are the judge's, declared in code; the line
     says which addresses consult which judge. Refused here, in the loader's words where the rule is
     shared (`apitree.consult_problem`): an address that matches nothing, a line that is not exactly
     `judge` and `why`, a why under eight words, and, once the tiers are stamped, a judge that does
@@ -595,7 +596,7 @@ def battery(text: str | None) -> list[dict[str, Any]]:
     for key, spec in raw.items():
         probes = spec.get("probe") or {}
         # THE TABLE KEY IS THE NAME. An authored `key` or `name` field would win the merge and
-        # rename the subject or probe silently (lens 2 on D3, L2-2); it is refused instead.
+        # rename the subject or probe silently; it is refused instead.
         if "key" in spec or any(isinstance(p, dict) and "name" in p for p in probes.values()):
             raise ProximoError(f"diagnose.toml: subject {key} carries a `key`, or one of its probes a `name`; "
                                "the table key is the name and nothing renames it")

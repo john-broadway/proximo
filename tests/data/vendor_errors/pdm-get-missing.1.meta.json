@@ -1,0 +1,9 @@
+{
+ "body_bytes": 21,
+ "content_type": "application/json;charset=UTF-8",
+ "http_version": "HTTP/1.1",
+ "method": "GET",
+ "path": "/api2/json/config/views/nosuch",
+ "reason_phrase": "Not Found",
+ "status": 404
+}

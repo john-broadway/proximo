@@ -1,4 +1,4 @@
-"""PMG's shape for the estate memory (core/memory_pmg.py): relay domains, transports, trusted
+"""PMG's shape for the estate memory (core/vendor/pmg/memory.py): relay domains, transports, trusted
 networks, TLS policies, DKIM domains, rules and their who/what/when/action objects, PBS remotes,
 nodes and users, kept in the vendor's own words and answered by its own ids. Field names are the
 ones a live PMG 9.1 answered (`domain`, `cidr`, `destination`, `policy`, `id`, `name`, `priority`,
@@ -18,8 +18,10 @@ from dataclasses import dataclass
 
 import pytest
 
-from proximo.core import arm, engine, memory, memory_pmg, wire
 from proximo.core.doors import cli
+from proximo.core.engine import engine, memory
+from proximo.core.vendor import arm, wire
+from proximo.core.vendor.pmg import memory as memory_pmg
 
 BOX = "https://unreachable.invalid:8006/api2/json"
 ME = "invented@pmg"

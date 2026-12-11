@@ -1,3 +1,13 @@
+proximo (0.58.0-1) UNRELEASED; urgency=medium
+
+  * Track upstream 0.58.0 (breaking: every door says the vendor's own
+    reason for an error status, says "not known" for a confirmed call sent
+    with no status back, and hands the vendor's whole answer; the shell exits 6
+    for such a call where it exited 4; the core's modules moved into
+    proximo.core.engine, proximo.core.doors and proximo.core.vendor).
+
+ -- John Broadway <271895126+john-broadway@users.noreply.github.com>  Fri, 11 Dec 2026 09:00:00 +0000
+
 proximo (0.57.1-1) UNRELEASED; urgency=medium
 
   * Track upstream 0.57.1 (security patch: the A2A door keeps no caller's

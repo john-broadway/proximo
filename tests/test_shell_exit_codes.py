@@ -26,8 +26,9 @@ import json
 import httpx
 import pytest
 
-from proximo.core import engine, shell, spine, undo
 from proximo.core.doors import cli
+from proximo.core.engine import engine, spine, undo
+from proximo.core.vendor import shell
 
 UPID = "UPID:pve1:000A1B2C:0D3E4F50:68DA0000:qmstart:100:root@pam:"
 START = "/nodes/pve1/qemu/100/status/start"
@@ -201,7 +202,7 @@ def test_a_wait_that_runs_out_exits_6_and_wait_zero_exits_0(armed_plane, monkeyp
 
 def test_a_status_read_that_fails_after_the_call_exits_6_never_4(armed_plane, monkeypatch, clock):
     """The start was accepted and may be running. 4 is "the vendor refused or was not reached": a script
-    that sends again on 4 would start it twice (lens, 2026-11-27)."""
+    that sends again on 4 would start it twice."""
     out = _start(armed_plane, monkeypatch, [{}], fail=httpx.ReadTimeout("read timed out"))
     assert out["task"]["poll_error"] and cli.exit_of(out, None, command=True) == 6
 
@@ -342,10 +343,9 @@ def test_an_undo_whose_write_failed_exits_5_and_its_plan_is_untouched(monkeypatc
 
 
 # --- sent, and nobody knows: NOT decided at this door ----------------------------------------------
-# A mutation sent and never answered is still 4, and a lane command whose ssh timed out is still 2,
-# as on every release before. Both may have run, and SETUP says so. Telling them apart belongs to the
-# wire, per request (John's ruling 2026-11-27, after three reviews of doing it at the door). These
-# pin what the door does until that lands, so a change to either is a decision and not a drift.
+# A mutation sent and never answered is 6 (not known to have finished): the wire tells it, per request,
+# from one that was never sent (4, unreachable). A lane command whose ssh timed out is still 2. These pin
+# what the door does, so a change to either is a decision and not a drift.
 
 def _door(armed_plane, monkeypatch):
     monkeypatch.setenv("PROXIMO_API_BASE_URL", armed_plane.base_url)
@@ -368,12 +368,18 @@ class Raises:
     (httpx.RemoteProtocolError("server disconnected"), "unknown"),
     (httpx.ConnectError("connection refused"), "never-sent"),         # nothing ran
 ])
-def test_a_mutation_the_wire_failed_is_4_and_the_ledger_says_how_far_it_got(armed_plane, monkeypatch, capsys,
-                                                                          exc, delivery):
+def test_a_mutation_the_wire_failed_says_how_far_it_got(armed_plane, monkeypatch, capsys, exc, delivery):
+    """Sent and not answered: not known whether the vendor took it (6, its facts on stdout, `ran` null). Never
+    sent: unreachable (4). The ledger says which."""
     _door(armed_plane, monkeypatch)
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Raises("POST", exc))
-    assert cli.main(["pve", "POST", "/pools", "poolid=exit-probe", "--confirm"]) == 4
-    assert capsys.readouterr().err.startswith("vendor: unreachable")
+    code = cli.main(["pve", "POST", "/pools", "poolid=exit-probe", "--confirm"])
+    said = capsys.readouterr()
+    if delivery == "unknown":
+        assert code == 6 and "not known whether the vendor took the call" in said.err, said
+        assert "unreachable" not in said.err and json.loads(said.out)["code"] == "ran_unknown", said
+    else:
+        assert code == 4 and said.err.startswith("vendor: unreachable") and not said.out, said
     assert _rows("core.error")[-1]["detail"]["delivery"] == delivery
 
 
@@ -381,7 +387,7 @@ def test_a_read_that_times_out_is_still_4(armed_plane, monkeypatch, capsys):
     _door(armed_plane, monkeypatch)
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Raises("GET", httpx.ReadTimeout("read timed out")))
     assert cli.main(["pve", "GET", "/nodes/pve1/status"]) == 4
-    assert capsys.readouterr().err.startswith("vendor: unreachable")
+    assert capsys.readouterr().err.startswith("vendor: no answer to the read")   # sent: never "unreachable"
 
 
 def test_a_vendors_no_is_still_4(armed_plane, monkeypatch, capsys):
@@ -413,3 +419,19 @@ def test_a_lane_command_whose_ssh_failed_is_2_and_its_words_say_whether_it_may_h
         assert cli.main([*call, "--confirm"]) == 2
         err = capsys.readouterr().err
         assert err.startswith(word) and says in err
+
+
+@pytest.mark.parametrize("exc", [RecursionError("maximum recursion depth exceeded"),
+                                 NotImplementedError("not here"), type("Inner", (RuntimeError,), {})("inner")])
+def test_a_failure_inside_proximo_is_never_said_as_unconfigured(capsys, exc):
+    """Only a plain RuntimeError is the estate's configuration (3). A subclass of it, a RecursionError from an
+    answer nested too deep among them, is Proximo failing inside: 6, said so, and never "unconfigured"."""
+    assert cli._unconfigured(exc) == 6
+    err = capsys.readouterr().err
+    assert "failed inside Proximo" in err and type(exc).__name__ in err, err
+    assert "unconfigured" not in err, err
+
+
+def test_a_plain_runtime_error_is_the_estates_configuration(capsys):
+    assert cli._unconfigured(RuntimeError("PROXIMO_API_BASE_URL is not set")) == 3
+    assert capsys.readouterr().err.startswith("unconfigured: PROXIMO_API_BASE_URL is not set")

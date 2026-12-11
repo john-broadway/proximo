@@ -17,8 +17,9 @@ import os
 
 import pytest
 
-from proximo.core import engine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import wire
 
 TEMPLATE, CONCRETE = "/nodes/{node}/status", "/nodes/pve1/status"
 START_T, START_C = "/nodes/{node}/qemu/100/status/start", "/nodes/pve1/qemu/100/status/start"
@@ -163,7 +164,7 @@ def test_a_path_with_no_node_slot_is_left_alone(armed_plane, w, monkeypatch):
     assert w.calls == [("GET", "/version", {})] and "default_node" not in out
 
 
-# --- where the fill may go: the node-of-this-box slot, and no other (lens: cluster membership) ---------
+# --- where the fill may go: the node-of-this-box slot, and no other (cluster membership) ---------
 
 def test_no_row_is_filled_that_does_not_begin_at_nodes_node(monkeypatch):
     monkeypatch.setenv("PROXIMO_NODE", "pve1")

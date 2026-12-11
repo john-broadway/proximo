@@ -19,10 +19,10 @@ import os
 import httpx
 import pytest
 
-from proximo.core import doctor, engine, spine
 from proximo.core.doors import cli
-from proximo.core.errors import ProximoError
-from proximo.core.ledger import LedgerConfig
+from proximo.core.engine import doctor, engine, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.engine.ledger import LedgerConfig
 
 MARK = "zq9x-secret-marker"                 # rides in every path a doctor must never print
 
@@ -114,7 +114,7 @@ def test_the_env_plane_is_configured_armed_and_reached_through_receipted_reads(b
     assert pve["configured"] is True and pve["base_url"] == "https://pve.invalid:8006/api2/json"
     assert pve["arm"] == {"enforced": True, "armed": True, "reason": "armed"}
     assert pve["reach"]["version"] == "9.2.2"
-    assert pve["reach"]["permissions"] == {"paths": 3, "sample": ["/", "/storage/local", "/vms/101"]}
+    assert pve["reach"]["permissions"] == {"paths": 3, "listed": ["/", "/storage/local", "/vms/101"]}
     assert box.calls == [("GET", "/version"), ("GET", "/access/permissions")]
     reads = [x for x in _rows() if x["action"] == "core.execute" and x["outcome"] == "ok"]
     assert [x["target"] for x in reads] == ["/version", "/access/permissions"]     # receipted like any read
@@ -194,7 +194,7 @@ def test_an_unkeyed_log_is_sealed_at_the_doctors_own_arrival_and_the_archive_is_
     the door like every verb, so the door seals that log and starts the keyed one before the
     report reads it: the report says so, by the archive's name, and PROVE stands on the live
     chain. The archive is evidence too; the flag says how to verify it."""
-    from proximo.core.ledger import AuditLedger
+    from proximo.core.engine.ledger import AuditLedger
     log = os.environ["PROXIMO_AUDIT_LOG"]
     AuditLedger(log).record("legacy", target="/x")                          # a bare SHA-256 row, 0.44's opt-out
     r = _report()
@@ -225,6 +225,44 @@ def test_an_open_executing_row_is_counted_in_flight_and_flagged(box, monkeypatch
                    called="/nodes/pve1/qemu/101/config")
     r = _report()
     assert r["ledger"]["in_flight"] == 1 and any("in flight" in f for f in r["flags"])
+    assert r["ledger"]["not_known"] == 0 and r["ledger"]["not_known_calls"] == []      # no outcome row at all
+
+
+def _lost(intent: str, vmid: int = 101) -> None:
+    """One confirmed call whose request was sent and no status came back: its executing row, then its error row
+    with `delivery: unknown`, as the engine writes them."""
+    row = engine.resolve("pve", "PUT", "/nodes/pve1/qemu/101/config")
+    tiered = engine.Row(**{**row.__dict__, "tier": "restorable"})
+    called = f"/nodes/pve1/qemu/{vmid}/config"
+    engine._record(LedgerConfig.from_env(), "core.execute", tiered, outcome="executing",
+                   detail={"intent": intent, "undo": {"captured": False}}, called=called)
+    engine._record(LedgerConfig.from_env(), "core.error", tiered, outcome="error",
+                   detail={"intent": intent, "called_path": called, "delivery": "unknown", "error": "ReadTimeout"},
+                   called=called)
+
+
+def test_a_call_that_ended_not_known_is_not_in_flight_and_is_said_as_not_known(box):
+    """Its error row ended it; whether the vendor took it is not known. It is not running now."""
+    _lost("feedface")
+    r = _report()
+    assert r["ledger"]["in_flight"] == 0 and not any("in flight" in f for f in r["flags"]), r["flags"]
+    assert r["ledger"]["not_known"] == 1
+    assert r["ledger"]["not_known_calls"] == [{"intent": "feedface", "address": "PUT /nodes/{node}/qemu/{vmid}/config",
+                                               "target": "/nodes/pve1/qemu/101/config",
+                                               "ts": r["ledger"]["not_known_calls"][0]["ts"]}]
+    assert any(f.startswith("1 mutation(s) ended not known") for f in r["flags"]), r["flags"]
+    from proximo.core.engine import receipt
+    safe = receipt.allowed(r)                       # the receipt: the count and the flag's code, never the list
+    assert safe["ledger"]["not_known"] == 1 and "not_known_calls" not in safe["ledger"], safe["ledger"]
+    assert "mutations-not-known" in safe["flags"], safe["flags"]
+
+
+def test_ten_lost_answers_are_ten_not_known_and_none_in_flight(box):
+    for n in range(10):
+        _lost(f"cafe{n:04d}", vmid=101 + n)
+    r = _report()
+    assert r["ledger"]["in_flight"] == 0 and r["ledger"]["not_known"] == 10
+    assert [c["intent"] for c in r["ledger"]["not_known_calls"]] == [f"cafe{n:04d}" for n in range(10)]
 
 
 # --- the pillars (harden folded in) --------------------------------------------------------------
@@ -328,11 +366,13 @@ def test_doctor_takes_no_arguments(box, capsys):
 def test_the_module_stays_small():
     """The 0.45 bar sorted doctor as "keep, small". 0.44's was 676 lines + 167 of harden."""
     import inspect
-    # 252: PROVE's anchor station added two lines here; its words and logic live in core/anchor.py.
-    # 254: the shell wait (#106) added two; its words and logic live in core/shell.py (timeout_report).
-    # 256: the estate memory's station adds two lines; its words and logic live in core/memory.py.
-    # 257: the same-user station adds one; its words and logic live in core/sameuser.py.
-    assert len([x for x in inspect.getsource(doctor).splitlines() if x.strip()]) <= 257
+    # 252: PROVE's anchor station added two lines here; its words and logic live in core/engine/anchor.py.
+    # 254: the shell wait (#106) added two; its words and logic live in core/vendor/shell.py (timeout_report).
+    # 256: the estate memory's station adds two lines; its words and logic live in core/engine/memory.py.
+    # 257: the same-user station adds one; its words and logic live in core/engine/sameuser.py.
+    # 262: the calls that ended not known add five (count, list, flag); their reading lives in core/engine/ledger.py.
+    # 263: the core's sort into engine and vendor makes doctor's one core import two lines; no logic was added.
+    assert len([x for x in inspect.getsource(doctor).splitlines() if x.strip()]) <= 263
 
 
 def test_the_wires_own_refusal_of_a_readable_secret_is_said_without_its_path(box, monkeypatch, tmp_path):
@@ -347,42 +387,40 @@ def test_the_wires_own_refusal_of_a_readable_secret_is_said_without_its_path(box
     assert pve["configured"] is False and "mode 644" in pve["error"] and MARK not in json.dumps(r)
 
 
-# --- the lens fold (2026-10-09) --------------------------------------------------------------------
+# --- --------------------------------------------------------------------
 
-def test_a_read_the_door_cut_is_an_error_never_a_clean_read_of_nothing(box, monkeypatch):
-    """LENS, MAJOR: a size-cut envelope has no `data`; the doctor read it as version None and
-    "0 permissions" and said complete. A cut is named with its bytes and the report is not whole."""
-    # the cut is forced by an oversize answer: a cap under the floor (2026-10-30) is raised, so 50 B no longer can
+def test_an_oversize_answer_under_a_set_cap_is_read_whole_and_the_report_is_complete(box, monkeypatch):
+    """AJOR (2026-10-09) read a cut envelope as version None and "0 permissions". The doctor's
+    reads are now whole: an answer over the cap an operator set gives the version and the paths, and the
+    report is complete with no flag of a cut."""
     monkeypatch.setattr(box, "call", lambda m, p, params=None: {"version": "9.2.2", "pad": "x" * 5000})
     monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
     r = _report()
     reach = r["planes"]["pve"]["reach"]
-    assert reach["version"]["error"] == "cut" and reach["version"]["bytes"] > 2048 and reach["version"]["cap"] == 2048
-    assert "permissions" not in reach                                      # a cut version is a closed door too
-    assert r["complete"] is False and any("pve" in f and "cut" in f for f in r["flags"])
+    assert reach["version"] == "9.2.2"
+    assert reach["permissions"] == {"paths": 2, "listed": ["pad", "version"]}   # the stand-in answers every path alike
+    assert not any("pve" in f and "cut" in f for f in r["flags"]), r["flags"]
+    named = [f for f in r["flags"] if not f.startswith(doctor._ADVISORY)]
+    assert named == ["PROXIMO_RAW_MAX_BYTES is set and is not read: every answer is whole"], r["flags"]
 
 
-def test_a_cap_under_the_floor_is_raised_and_doctor_says_so(box, monkeypatch):
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "50")
-    r = _report()
-    from proximo.core import rawdoor
-    floor = rawdoor.CAP_FLOORS["PROXIMO_RAW_MAX_BYTES"]
-    assert any("PROXIMO_RAW_MAX_BYTES=50" in f and f"{floor} stands" in f for f in r["flags"])
-
-
-def test_a_cut_permissions_read_says_what_it_holds_is_not_known(box, monkeypatch):
+def test_a_300_path_permission_map_under_a_set_cap_is_read_whole(box, monkeypatch):
+    """300 paths over the cap an operator set: the map is read whole, no flag says what it holds is not known,
+    and the report is complete."""
     big = {f"/vms/{n}": {"VM.Audit": 1} for n in range(100, 400)}
     monkeypatch.setattr(box, "call",
                         lambda m, p, params=None: big if p == "/access/permissions" else {"version": "9.2.2"})
     monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2000")
     r = _report()
     reach = r["planes"]["pve"]["reach"]
-    assert reach["version"] == "9.2.2" and reach["permissions"]["error"] == "cut"
-    assert any("cut by the door" in f and "not known" in f for f in r["flags"]) and r["complete"] is False
+    assert reach["version"] == "9.2.2" and reach["permissions"]["paths"] == 300
+    assert not any("cut by the door" in f or "not known" in f for f in r["flags"])
+    named = [f for f in r["flags"] if not f.startswith(doctor._ADVISORY)]
+    assert named == ["PROXIMO_RAW_MAX_BYTES is set and is not read: every answer is whole"], r["flags"]
 
 
 def test_the_trip_files_text_is_one_bounded_line_with_no_path(box, monkeypatch, tmp_path):
-    """LENS, MAJOR: the trip file's whole content went out verbatim. A mis-pointed trip path is
+    """AJOR: the trip file's whole content went out verbatim. A mis-pointed trip path is
     any file; a token file was dumped whole. Bounded, scrubbed, one line."""
     trip = tmp_path / f"{MARK}-trip"
     # (a fake path shape: the release leak audit refuses a root-path literal anywhere in the tree)
@@ -395,7 +433,7 @@ def test_the_trip_files_text_is_one_bounded_line_with_no_path(box, monkeypatch, 
 
 
 def test_a_tripped_box_is_not_a_complete_report(box, monkeypatch, tmp_path):
-    """LENS, MINOR folded with the lines above: the advisory prefix "CONTAIN" covered "CONTAIN is
+    """INOR folded with the lines above: the advisory prefix "CONTAIN" covered "CONTAIN is
     tripped", so a box refusing every mutation reported complete."""
     trip = tmp_path / f"{MARK}-trip"
     trip.write_text("halt")
@@ -405,7 +443,7 @@ def test_a_tripped_box_is_not_a_complete_report(box, monkeypatch, tmp_path):
 
 
 # --- every refusal the report repeats goes out scrubbed (2026-10-09) -----------------------------
-# The lens named the trip line and the wire's refusal; the record, undo.toml, registry and read
+# The review named the trip line and the wire's refusal; the record, undo.toml, registry and read
 # refusals still repeated `str(exc)` whole. No raise text that reaches these four sites carries a
 # path today (tiers/undo/taint/secrets name their file by bare name, the registry names its env
 # var; the ledger's `no ledger at <path>` does, and `_ledger` drops it, never repeating it), so

@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.x509.oid import NameOID  # noqa: E402
 
-from proximo.core import doctor  # noqa: E402
+from proximo.core.engine import doctor  # noqa: E402
 
 _DAY = datetime.timedelta(days=1)
 
@@ -203,7 +203,7 @@ def test_tls_strict_false_without_a_ca_bundle_refuses_instead_of_meaning_nothing
 
 
 def test_a_target_reads_tls_strict_from_its_toml_bool(tmp_path):
-    from proximo.core import wire  # noqa: PLC0415
+    from proximo.core.vendor import wire  # noqa: PLC0415
     token = tmp_path / "token"
     token.write_text("t@pve!x=" + "0" * 64 + "\n")
     token.chmod(0o600)
@@ -212,7 +212,7 @@ def test_a_target_reads_tls_strict_from_its_toml_bool(tmp_path):
     assert wire.plane_from_target("pve", "edge", base).tls_strict is True
 
 
-# ---- the lens of 2026-10-19: a message is text anyone could build; the row reads a table ----
+# ---- a message is text anyone could build; the row reads a table ----
 
 def _verify_error(code, message):
     e = ssl.SSLCertVerificationError(1, "certificate verify failed")
@@ -221,26 +221,26 @@ def _verify_error(code, message):
 
 
 def test_an_unknown_code_keeps_the_code_and_never_the_message():
-    from proximo.core.spine import wire_error  # noqa: PLC0415
+    from proximo.core.engine.spine import wire_error  # noqa: PLC0415
     row = wire_error(_verify_error(99, "Hostname mismatch, certificate is not valid for 'node7.example.invalid'."))
     assert row == {"error": "SSLCertVerificationError", "tls": "certificate not verified", "verify_code": 99}
 
 
 def test_a_known_code_carries_the_openssl_reason_not_the_exception_text():
-    from proximo.core.spine import wire_error  # noqa: PLC0415
+    from proximo.core.engine.spine import wire_error  # noqa: PLC0415
     row = wire_error(_verify_error(92, "planted: node7.example.invalid"))
     assert row["verify_message"] == "CA cert does not include key usage extension", row
 
 
 @pytest.mark.parametrize("code", [None, True, "92"])
 def test_a_code_that_is_not_an_int_is_no_code(code):
-    from proximo.core.spine import wire_error  # noqa: PLC0415
+    from proximo.core.engine.spine import wire_error  # noqa: PLC0415
     row = wire_error(_verify_error(code, "planted: node7.example.invalid"))
     assert "verify_code" not in row and "verify_message" not in row, row
 
 
 def test_a_hand_built_error_with_no_attributes_or_one_that_raises_still_leaves_a_row():
-    from proximo.core.spine import wire_error  # noqa: PLC0415
+    from proximo.core.engine.spine import wire_error  # noqa: PLC0415
 
     class Raises(ssl.SSLCertVerificationError):
         @property

@@ -11,7 +11,8 @@ from dataclasses import dataclass
 
 import httpx
 
-from proximo.core import arm, engine, wire
+from proximo.core.engine import engine
+from proximo.core.vendor import arm, wire
 
 ADDR = "/pve/remotes/{remote}/qemu/{vmid}/remote-migrate"
 CALLED = "/pve/remotes/east/qemu/100/remote-migrate"

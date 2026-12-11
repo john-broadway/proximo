@@ -13,8 +13,8 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from proximo.core import doctor, instructions, receipt, wordsfile
-from proximo.core.errors import ProximoError
+from proximo.core.engine import doctor, instructions, receipt, wordsfile
+from proximo.core.engine.errors import ProximoError
 
 TEXT = "Targets: pve, pbs, pdm. Every call names a target.\nCT exec: add snapshot: true.\n"
 SECRET = "PVEAPIToken=root@pam!x=5b1d6a8e-not-a-real-one"  # noqa: S105 -- a made-up token, to be found nowhere

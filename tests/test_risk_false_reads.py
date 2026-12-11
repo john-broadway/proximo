@@ -1,4 +1,4 @@
-"""LENS: every case below is a command or statement that CHANGES STATE (or runs arbitrary code) and
+"""Every case below is a command or statement that CHANGES STATE (or runs arbitrary code) and
 that risk.py reads as "read" today. "read" is the one claim the module stands behind, so each is a
 failing assertion until the classifier stops saying it. Cases that really are reads are NOT here."""
 # ruff: noqa: S108  (paths in /tmp are the data: the lookalike executables and files the commands name)
@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from proximo.core import risk
+from proximo.core.engine import risk
 
 FALSE_READ_COMMANDS = [
     # ip: abbreviated verbs, batch mode, netns exec, state-changing subcommands not in the verb list

@@ -44,7 +44,7 @@ _BADGE = (
 
 
 def test_install_badge_must_name_the_current_version():
-    # 2026-09-04: a mechanics lens set this badge to 0.31.0 on the 0.39.1 tree and the whole
+    # 2026-09-04: a review set this badge to 0.31.0 on the 0.39.1 tree and the whole
     # gate still answered "copy: consistent", exit 0. It is the first line under "Install &
     # run" — the one place a visitor looks to answer "what version is this".
     stale = _BADGE.format(v="0.31.0", t="0.31.0")
@@ -241,7 +241,7 @@ def test_satellites_command_refuses_a_stale_control_tile(tmp_path, capsys):
     assert copy_ripple_check._main(["satellites", str(page)]) == 0
 
 
-# The lens on this rule (2026-10-19) read each of these stale 13s as clean.
+# A review of this rule (2026-10-19) read each of these stale 13s as clean.
 @pytest.mark.parametrize("stale", [
     "13&nbsp;trust controls", "13 trust&#32;controls", "<div>trust controls</div><div>13</div>",
     "**13** trust controls", "`13` trust controls", "1<b>3</b> trust controls", "13 trust-controls",

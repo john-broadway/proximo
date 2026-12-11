@@ -18,8 +18,8 @@ and how to check.
 - `proximo_plan` is the verdict for one address, with the vendor's published parameters. For
   a mutation it also reads the target as it stands (one governed read, receipted) and says
   `current`, `change` and `noop`. It mutates nothing. Run it before `proximo_call`.
-- `proximo_read` runs any published GET. Rows come back LEAN (names, states, ids) with a
-  total; `fields=all` for the vendor's rows. `since=24h` answers "what changed" from the
+- `proximo_read` runs any published GET. The vendor's data comes back whole;
+  `fields=name,status` keeps only those keys. `since=24h` answers "what changed" from the
   snapshots this door kept, with no vendor call. `diagnose=true` on a node or guest path runs
   its health battery. Credentials come back withheld, and the answer says which.
 - `proximo_call` runs a governed POST/PUT/DELETE. Without `confirm=true` it returns the plan

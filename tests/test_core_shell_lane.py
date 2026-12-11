@@ -4,7 +4,7 @@
 hand. The vendor publishes no REST address for `pct exec`, so the core had no row and refused the
 lane outright. Three authored rows (`shell.toml`) join the table; from there the call is governed
 like every other (opt-in, arm, tier, ledger, taint, withhold, the doors). Only the WIRE differs:
-a shell row is dialled over ssh by `proximo.core.shell`.
+a shell row is dialled over ssh by `proximo.core.vendor.shell`.
 
 Every test fakes ONE thing, the ssh runner (`shell._run`), and drives the real engine.
 """
@@ -14,12 +14,14 @@ import json
 import os
 import re
 import shlex
+import subprocess
 
 import pytest
 
-from proximo.core import engine, shell
 from proximo.core.doors import mcp as door
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import shell
 from test_tiers_harvest import bj  # the shell rows are built, with their checks, by the build
 
 NODE = "pve1"
@@ -199,7 +201,7 @@ def test_a_container_command_exiting_254_or_255_is_its_own_exit_never_misreporte
 
 @pytest.mark.parametrize("rc", [0, 254])
 def test_host_noise_before_the_marker_does_not_turn_a_run_into_nothing_ran(box, monkeypatch, rc):
-    # Lens B2, BLOCKING: an ssh warning or a host rc-file line on stderr BEFORE the marker made a
+    # an ssh warning or a host rc-file line on stderr BEFORE the marker made a
     # command that ran read as "did not reach pct ... nothing ran" and dropped its stdout.
     _on(monkeypatch)
 
@@ -215,7 +217,7 @@ def test_host_noise_before_the_marker_does_not_turn_a_run_into_nothing_ran(box, 
 @pytest.mark.parametrize("exc,ran", [(FileNotFoundError("ssh"), "nothing ran"),
                                      (OSError(5, "Input/output error"), "may have run")])
 def test_only_a_spawn_failure_claims_nothing_ran(box, monkeypatch, exc, ran):
-    # Lens B2: an OSError from communicate(), after ssh started, cannot prove nothing ran.
+    # an OSError from communicate(), after ssh started, cannot prove nothing ran.
     _on(monkeypatch)
     _runner(monkeypatch, rc=exc)
     with pytest.raises(ProximoError, match=ran):
@@ -223,7 +225,7 @@ def test_only_a_spawn_failure_claims_nothing_ran(box, monkeypatch, exc, ran):
 
 
 def test_255_after_the_command_started_says_it_cannot_tell_the_commands_exit_from_ssh_dropping(box, monkeypatch):
-    # Security review on 6b1abe3: past the ran marker, 255 is either the command's own exit or ssh
+    # A security review: past the ran marker, 255 is either the command's own exit or ssh
     # dying mid-run. Claiming a clean exit would be fail-open; refusing would lose what ran. Say so.
     _on(monkeypatch)
     monkeypatch.setattr(shell, "_run", Remote(NODE, inner_rc=255))
@@ -293,18 +295,10 @@ def test_a_timeout_says_the_command_may_still_be_running(box, monkeypatch):
         engine.execute(engine.resolve("pve", "POST", EXEC), {"command": ["sleep", "999"]}, cfg=box, path=EXEC)
 
 
-def test_output_over_the_cap_is_reported_not_returned_whole(box, monkeypatch):
-    _on(monkeypatch)
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
-    _runner(monkeypatch, out="x" * 50_000)
-    out = engine.execute(engine.resolve("pve", "POST", EXEC), {"command": ["cat", "/big"]}, cfg=box, path=EXEC)
-    assert len(json.dumps(out["data"])) < 10_000
-
-
 @pytest.mark.parametrize("exc", [FileNotFoundError("ssh"), ValueError("embedded null byte"),
                                  OSError(7, "Argument list too long")])
 def test_a_spawn_that_fails_is_a_named_refusal_not_a_raw_exception(box, monkeypatch, exc):
-    # Lens B N2: these escaped the door raw; they all fail BEFORE anything ran.
+    # these escaped the door raw; they all fail BEFORE anything ran.
     _on(monkeypatch)
     _runner(monkeypatch, rc=exc)
     with pytest.raises(ProximoError, match="nothing ran"):
@@ -323,23 +317,13 @@ def test_output_that_is_not_utf8_is_replaced_not_raised(monkeypatch):
     assert seen.get("errors") == "replace" and seen.get("text") is True
 
 
-def test_over_the_cap_the_exit_code_survives_and_each_stream_says_it_was_cut(box, monkeypatch):
-    # Lens B N3: the cut used to fold returncode into a string head and drop stderr.
-    _on(monkeypatch)
-    monkeypatch.setenv("PROXIMO_RAW_MAX_BYTES", "2048")
-    _runner(monkeypatch, rc=3, out="x" * 50_000, err="e" * 50_000)
-    d = engine.execute(engine.resolve("pve", "POST", EXEC), {"command": ["cat"]}, cfg=box, path=EXEC)["data"]
-    assert d["returncode"] == 3 and d["truncated"] == {"stdout": 50_000, "stderr": 50_000}
-    assert len(d["stdout"]) < 2048 and len(d["stderr"]) < 2048 and len(json.dumps(d)) <= 2048 + 200
-
-
 @pytest.mark.parametrize("bad", [
     '[[row]]\nmethod = "DELETE"\npath = "/nodes/{node}/lxc/{vmid}/exec"\naccess = "mutate"\n',
     '[[row]]\nmethod = "POST"\npath = "/nodes/{node}/lxc/{vmid}/rm"\naccess = "mutate"\n',
     '[[row]]\nmethod = "POST"\npath = "/nodes/{node}/qemu/{vmid}/exec"\naccess = "mutate"\n',
 ])
 def test_the_load_refuses_a_row_the_wire_could_not_dial(bad):
-    # Lens B L4: the load accepted a DELETE, an unknown op, a path outside the wire's grammar.
+    # the load accepted a DELETE, an unknown op, a path outside the wire's grammar.
     params = ('description = "d"\n[row.params.node]\ntype = "string"\n[row.params.vmid]\ntype = "integer"\n')
     doc = 'gate = "g"\n' + bad + params
     with pytest.raises(ProximoError, match="shell.toml"):
@@ -419,13 +403,14 @@ def test_the_mcp_call_door_serves_the_shell_lane_and_still_registers_six(box, mo
     assert len(door.build_server()._tool_manager._tools) == 6
 
 
-# ---- lens 3 F5: the raw GET door dials HTTP; an authored ssh row is never its answer ----------------
+# ---- the raw GET door dials HTTP; an authored ssh row is never its answer ----------------
 
 def test_the_raw_get_door_refuses_every_ssh_row_the_engine_serves():
     """`apitree.find` asks the vendor's rows by default and both wires only for the engine. No
     test pinned that: with the wire filter gone the three GET-shaped ssh rows (logs, probe, node
-    probe) answered the raw door, and 1,700 tests stayed green (lens 3 F5, mutant L6)."""
-    from proximo.core import apitree, rawdoor
+    probe) answered the raw door, and 1,700 tests stayed green."""
+    from proximo.core.engine import rawdoor
+    from proximo.core.vendor import apitree
     ssh = [r for r in engine.table().values() if r.wire == "ssh"]
     assert len(ssh) == 5 and sum(r.method == "GET" for r in ssh) == 3
     for row in ssh:
@@ -437,11 +422,31 @@ def test_the_raw_get_door_refuses_every_ssh_row_the_engine_serves():
                 rawdoor.validate(row.product, concrete)
 
 
-def test_the_whole_answer_of_an_over_the_cap_command_is_under_the_default_cap(box, monkeypatch):
-    """The streams share the cap LESS the envelope (header, undo, intent), so the answer is not cut twice."""
-    from proximo.core import rawdoor
+def _raises(exc):
+    def run(argv, timeout):
+        raise exc
+    return run
+
+
+@pytest.mark.parametrize("run,delivery", [
+    (_raises(FileNotFoundError("ssh")), "never-sent"),                       # ssh could not be started
+    (Remote("node2"), "never-sent"),                                         # the target is another node
+    # No marker came back. That is not proof nothing ran: a pty folds the marker into stdout, and a link that drops
+    # after the command started loses it. Only this call's own split echo, or a spawn that failed, proves it.
+    (lambda argv, timeout: (shell.SSH_EXIT, "", "ssh: connect refused\n"), "unknown"),
+    (lambda argv, timeout: (1, "", "pct: not found\n"), "unknown"),
+    (lambda argv, timeout: (0, "proximo-ran-folded-into-stdout\nout\n", ""), "unknown"),
+    (_raises(subprocess.TimeoutExpired("ssh", 60)), "unknown"),              # it may still be running
+    (_raises(OSError(5, "Input/output error")), "unknown"),                  # after ssh started: it may have run
+], ids=["not-started", "split", "ssh-255", "host-exit-1", "exit-0-no-marker", "timeout", "after-start"])
+def test_the_error_row_says_never_sent_only_where_the_lane_says_nothing_ran(box, monkeypatch, run, delivery):
+    """A command the ssh lane says never started is `never-sent` on its error row, so doctor does not list it as a call
+    whose request went out with no status back; every other ssh failure is classed as it was."""
     _on(monkeypatch)
-    _runner(monkeypatch, rc=0, out="x" * 50_000, err="e" * 50_000)
-    out = engine.execute(engine.resolve("pve", "POST", EXEC), {"command": ["cat"]}, cfg=box, path=EXEC)
-    assert "data" in out and out["data"]["truncated"] == {"stdout": 50_000, "stderr": 50_000}
-    assert len(json.dumps(out, separators=(",", ":")).encode()) <= rawdoor.DEFAULT_MAX_BYTES
+    monkeypatch.setattr(shell, "_run", run)
+    with pytest.raises(ProximoError) as said:
+        engine.execute(engine.resolve("pve", "POST", EXEC), {"command": ["id"]}, cfg=box, path=EXEC)
+    with open(os.environ["PROXIMO_AUDIT_LOG"], encoding="utf-8") as f:
+        rows = [json.loads(x) for x in f if x.strip()]
+    assert [r for r in rows if r["action"] == "core.error"][-1]["detail"]["delivery"] == delivery
+    assert ("nothing ran" in str(said.value)) == (delivery == "never-sent")   # the words claim no more than the class

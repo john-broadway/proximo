@@ -14,8 +14,8 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from proximo.core.doors.a2a.card import build_agent_card
 from proximo.core.doors.dispatch import Core
-from proximo.core.perimeter.a2a.card import build_agent_card
 
 
 def _card(url, **kw):
@@ -43,7 +43,7 @@ def _write_ec_pem(tmp_path, name="a2a-signing.pem"):
 
 
 def test_load_operator_key_reads_p256_pem_and_derives_kid(tmp_path):
-    from proximo.core.perimeter.a2a.signing import load_operator_key
+    from proximo.core.doors.a2a.signing import load_operator_key
 
     key = load_operator_key(_write_ec_pem(tmp_path))
 
@@ -53,7 +53,7 @@ def test_load_operator_key_reads_p256_pem_and_derives_kid(tmp_path):
 
 def test_load_operator_key_rejects_non_p256(tmp_path):
     """ES256 is P-256 only. A P-384 key must be refused cleanly (fail-closed), not mis-signed."""
-    from proximo.core.perimeter.a2a.signing import load_operator_key
+    from proximo.core.doors.a2a.signing import load_operator_key
 
     priv = ec.generate_private_key(ec.SECP384R1())
     pem = priv.private_bytes(
@@ -70,7 +70,7 @@ def test_load_operator_key_rejects_non_p256(tmp_path):
 
 def test_sign_card_attaches_es256_jose_signature(tmp_path):
     """Signing presses an ES256/JOSE seal carrying the key's kid onto the card."""
-    from proximo.core.perimeter.a2a.signing import load_operator_key, sign_card
+    from proximo.core.doors.a2a.signing import load_operator_key, sign_card
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     card = _card("http://localhost/")
@@ -87,7 +87,7 @@ def test_sign_card_attaches_es256_jose_signature(tmp_path):
 
 def test_signed_card_verifies_with_operator_key(tmp_path):
     """A clean seal verifies against the operator's own public key."""
-    from proximo.core.perimeter.a2a.signing import load_operator_key, make_verifier, sign_card
+    from proximo.core.doors.a2a.signing import load_operator_key, make_verifier, sign_card
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     card = _card("http://localhost/")
@@ -100,7 +100,7 @@ def test_tampered_card_is_rejected(tmp_path):
     """THE SIGNET proof: mutate any field after sealing → the seal no longer verifies."""
     from a2a.utils.signing import SignatureVerificationError
 
-    from proximo.core.perimeter.a2a.signing import load_operator_key, make_verifier, sign_card
+    from proximo.core.doors.a2a.signing import load_operator_key, make_verifier, sign_card
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     card = _card("http://localhost/")
@@ -117,7 +117,7 @@ def test_tampered_rpc_url_is_rejected(tmp_path):
     top-level scalars."""
     from a2a.utils.signing import SignatureVerificationError
 
-    from proximo.core.perimeter.a2a.signing import load_operator_key, make_verifier, sign_card
+    from proximo.core.doors.a2a.signing import load_operator_key, make_verifier, sign_card
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     card = _card("http://localhost/")
@@ -135,7 +135,7 @@ def test_pinned_client_rejects_foreign_key_substitution(tmp_path):
     kid/jku are never trusted to fetch the verification key."""
     from a2a.utils.signing import SignatureVerificationError
 
-    from proximo.core.perimeter.a2a.signing import (
+    from proximo.core.doors.a2a.signing import (
         load_operator_key,
         public_jwk,
         sign_card,
@@ -165,7 +165,7 @@ def test_verifier_refuses_hs256_alg_confusion(tmp_path):
     regardless of what secret the forger used."""
     from a2a.utils.signing import SignatureVerificationError, create_agent_card_signer
 
-    from proximo.core.perimeter.a2a.signing import load_operator_key, make_verifier
+    from proximo.core.doors.a2a.signing import load_operator_key, make_verifier
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     card = _card("http://localhost/")
@@ -181,7 +181,7 @@ def test_verifier_refuses_hs256_alg_confusion(tmp_path):
 
 def test_public_jwk_shape_and_no_private_leak(tmp_path):
     """The published JWK carries the public point only — NEVER the private scalar 'd'."""
-    from proximo.core.perimeter.a2a.signing import load_operator_key, public_jwk
+    from proximo.core.doors.a2a.signing import load_operator_key, public_jwk
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     jwk = public_jwk(key)
@@ -196,7 +196,7 @@ def test_public_jwk_shape_and_no_private_leak(tmp_path):
 
 
 def test_jwks_wraps_the_public_jwk(tmp_path):
-    from proximo.core.perimeter.a2a.signing import jwks, load_operator_key, public_jwk
+    from proximo.core.doors.a2a.signing import jwks, load_operator_key, public_jwk
 
     key = load_operator_key(_write_ec_pem(tmp_path))
 
@@ -205,7 +205,7 @@ def test_jwks_wraps_the_public_jwk(tmp_path):
 
 def test_published_jwk_is_sufficient_to_verify(tmp_path):
     """A client that pins ONLY the published JWK (obtained out-of-band) verifies our seal."""
-    from proximo.core.perimeter.a2a.signing import load_operator_key, public_jwk, sign_card, verifier_for_jwk
+    from proximo.core.doors.a2a.signing import load_operator_key, public_jwk, sign_card, verifier_for_jwk
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     card = _card("http://localhost/")
@@ -218,7 +218,7 @@ def test_published_jwk_is_sufficient_to_verify(tmp_path):
 
 
 def test_build_agent_card_signs_when_key_given(tmp_path):
-    from proximo.core.perimeter.a2a.signing import load_operator_key, make_verifier
+    from proximo.core.doors.a2a.signing import load_operator_key, make_verifier
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     jwks_url = "http://localhost/.well-known/jwks.json"
@@ -236,7 +236,7 @@ def test_build_agent_card_unsigned_without_key():
 
 async def test_app_serves_jwks_and_signed_card_when_configured(build_app, tmp_path):
     """The live A2A face serves the JWKS and a sealed card when a signing key is configured."""
-    from proximo.core.perimeter.a2a.signing import load_operator_key, public_jwk
+    from proximo.core.doors.a2a.signing import load_operator_key, public_jwk
 
     key = load_operator_key(_write_ec_pem(tmp_path))
     app = build_app("http://localhost/", signing_key=key)
@@ -272,7 +272,7 @@ async def test_real_client_resolves_and_pinned_verifies_seal(build_app, tmp_path
     from a2a.client import A2ACardResolver
     from a2a.utils.signing import SignatureVerificationError
 
-    from proximo.core.perimeter.a2a.signing import load_operator_key, sign_card, verifier_for_jwk
+    from proximo.core.doors.a2a.signing import load_operator_key, sign_card, verifier_for_jwk
 
     operator = load_operator_key(_write_ec_pem(tmp_path, "operator.pem"))
     app = build_app("http://localhost/", signing_key=operator)

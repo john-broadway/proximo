@@ -9,13 +9,13 @@ endpoint and a bearer; the Proxmox token, the arm pair and the grants stay behin
     PROXIMO_MCP_HTTP_HOST=0.0.0.0 PROXIMO_MCP_HTTP_TOKEN_FILE=/etc/proximo/door.token \\
         proximo-mcp-http
 
-One perimeter, not two: the app is `proximo.core.perimeter.mcp_http.build_app` handed the core's server, so the
+One perimeter, not two: the app is `proximo.core.doors.mcp_http.build_app` handed the core's server, so the
 Host guard, the cross-origin guard, the bearer check and the caller badge are the bytes every
 network face mounts. Same env names and port as the 0.44 MCP-HTTP face, and the same face name on
 the ledger, so a host configured for that face serves this one with the same files
 and ports (what is not carried is said in `doors/network.py`). A public bind with no
 token never starts. Every row this process writes says `face: mcp-http`, and the name tag or the
-verified badge says who asked. The REST and A2A doors (`doors/http.py`, `doors/a2a.py`) are this
+verified badge says who asked. The REST and A2A doors (`doors/http.py`, `doors/a2a/door.py`) are this
 door's shape over their own perimeters; `doors/network.py` is what the three share.
 """
 from __future__ import annotations
@@ -24,8 +24,8 @@ import os
 from typing import Any
 
 from proximo.core.doors.network import main_of, recorder
-from proximo.core.errors import ProximoError
-from proximo.core.words import at_start
+from proximo.core.engine.errors import ProximoError
+from proximo.core.engine.words import at_start
 
 FACE = "mcp-http"
 PROG = "proximo-mcp-http"
@@ -42,7 +42,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
     the port is every caller, and the words are read by no one (`core.words.at_start`)."""
     from proximo.core.doors.mcp import build_server
     try:
-        from proximo.core.perimeter.mcp_http import build_app as perimeter
+        from proximo.core.doors.mcp_http import build_app as perimeter
     except ImportError as e:
         raise ProximoError(_HELP) from e
     return perimeter(url, token=token, allowed_hosts=allowed_hosts, stateless=stateless,

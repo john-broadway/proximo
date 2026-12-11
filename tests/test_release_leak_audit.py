@@ -515,7 +515,7 @@ def _gz(obj) -> bytes:
     return _gzip.compress(_json.dumps(obj).encode("utf-8"))
 
 
-@pytest.mark.parametrize("gz", ["src/proximo/core/proximo.json.gz", "records/vendor.json.gz"])
+@pytest.mark.parametrize("gz", ["src/proximo/core/vendor/proximo.json.gz", "records/vendor.json.gz"])
 def test_the_cores_gzipped_records_are_scanned_as_text_not_waved_through_as_a_binary(gz):
     """The one JSON and the vendor stage it is built from are gzipped JSON. Allowing them by path
     would wave through whatever they held; refusing them as unreviewed binaries refused every tip
@@ -535,11 +535,11 @@ def test_the_cores_gzipped_records_are_scanned_as_text_not_waved_through_as_a_bi
 
 
 def test_a_gzipped_record_cannot_hide_an_address_from_the_scan():
-    """Lens 2 (10-18): a truncated stream raised past the handler; the table is ONE line, so an
+    """A truncated stream raised past the handler; the table is ONE line, so an
     allow-marker anywhere in it silenced the whole record; and a JSON-escaped address never met the
     pattern. The record is decoded as JSON and scanned as the strings it holds, markers ignored."""
     import gzip as _gzip
-    gz = "src/proximo/core/proximo.json.gz"
+    gz = "src/proximo/core/vendor/proximo.json.gz"
     whole = _gz({"rows": [{"path": "/nodes"}]})
     assert [f.kind for f in rla.scan_binary(gz, whole[:-6])] == ["unreadable-gzip"]           # EOFError
     flipped = whole[:12] + bytes([whole[12] ^ 0xFF]) + whole[13:]
@@ -550,15 +550,15 @@ def test_a_gzipped_record_cannot_hide_an_address_from_the_scan():
     escaped = _gzip.compress(('{"note": "' + "".join(f"\\u{ord(c):04x}" for c in lab) + '"}').encode())
     assert [f.match for f in rla.scan_binary(gz, escaped)] == [lab]
     assert [f.kind for f in rla.scan_binary(gz, _gzip.compress(b"{not json"))] == ["unreadable-gzip"]
-    dup = _gzip.compress(('{"a": "' + lab + '", "a": "x"}').encode())               # lens 3: a duplicate key
+    dup = _gzip.compress(('{"a": "' + lab + '", "a": "x"}').encode())               # a duplicate key
     assert [f.match for f in rla.scan_binary(gz, dup)] == [lab]                      # json.loads keeps the last
     assert [f.kind for f in rla.scan_binary(gz, _gzip.compress(b"[" * 100000))] == ["unreadable-gzip"]
 
 
 def test_the_internal_reach_tool_is_stripped_by_path_and_the_core_reach_grant_publishes():
-    # 0.49.0's first public CI: a basename deny on `reach.py` stripped the restored `core/reach.py`
+    # 0.49.0's first public CI: a basename deny on `reach.py` stripped the restored `core/engine/reach.py`
     # too, and 14 published test modules failed to import it. The internal tool is denied by path.
     kept, stripped = rla.partition_paths(["scripts/reach.py", "tests/test_reach.py",
-                                          "src/proximo/core/reach.py", "tests/test_reach_grant.py"])
+                                          "src/proximo/core/engine/reach.py", "tests/test_reach_grant.py"])
     assert stripped == ["scripts/reach.py", "tests/test_reach.py"]
-    assert kept == ["src/proximo/core/reach.py", "tests/test_reach_grant.py"]
+    assert kept == ["src/proximo/core/engine/reach.py", "tests/test_reach_grant.py"]

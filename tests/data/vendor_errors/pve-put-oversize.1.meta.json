@@ -1,0 +1,9 @@
+{
+ "body_bytes": 124,
+ "content_type": "application/json;charset=UTF-8",
+ "http_version": "HTTP/1.1",
+ "method": "PUT",
+ "path": "/api2/json/nodes/pve-test4/qemu/9001/config",
+ "reason_phrase": "Parameter verification failed.",
+ "status": 400
+}

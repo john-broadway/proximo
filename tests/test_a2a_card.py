@@ -1,4 +1,4 @@
-"""Tests for the Proximo A2A AgentCard factory (src/proximo/core/perimeter/a2a/card.py).
+"""Tests for the Proximo A2A AgentCard factory (src/proximo/core/doors/a2a/card.py).
 
 The card advertises the six tools as A2A skills — the same list an MCP client
 sees, not a curated slice. Verifies: it builds; name/version/capabilities/interface/modes; every
@@ -7,8 +7,8 @@ governed tool appears once as a skill (id == tool name), including the "dangerou
 
 from __future__ import annotations
 
+from proximo.core.doors.a2a.card import build_agent_card
 from proximo.core.doors.dispatch import Core
-from proximo.core.perimeter.a2a.card import build_agent_card
 
 
 def _card(url, **kw):

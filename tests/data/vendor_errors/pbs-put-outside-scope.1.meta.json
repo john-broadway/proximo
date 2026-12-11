@@ -1,0 +1,9 @@
+{
+ "body_bytes": 23,
+ "content_type": "application/json;charset=UTF-8",
+ "http_version": "HTTP/1.1",
+ "method": "POST",
+ "path": "/api2/json/config/datastore",
+ "reason_phrase": "Forbidden",
+ "status": 403
+}

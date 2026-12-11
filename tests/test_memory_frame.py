@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from proximo.core import memory
+from proximo.core.engine import memory
 
 
 @pytest.fixture

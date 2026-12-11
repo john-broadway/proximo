@@ -1,6 +1,6 @@
 # records/
 
-What Proximo knows about every address Proxmox publishes. Nothing here ships in the package: `scripts/build_proximo_json.py` joins it into `src/proximo/core/proximo.json.gz`, the one file the engine reads, and refuses the build on any line that would do nothing. `tests/test_proximo_json.py` holds the shipped file to what this directory builds.
+What Proximo knows about every address Proxmox publishes. Nothing here ships in the package: `scripts/build_proximo_json.py` joins it into `src/proximo/core/vendor/proximo.json.gz`, the one file the engine reads, and refuses the build on any line that would do nothing. `tests/test_proximo_json.py` holds the shipped file to what this directory builds.
 
 | File | What it is | Written by |
 |---|---|---|
@@ -13,7 +13,7 @@ What Proximo knows about every address Proxmox publishes. Nothing here ships in 
 | `diagnose.toml` | DIAGNOSE's battery: each subject's probes, the fields kept, the advisory flags and their sentences | a human, by name |
 | `vocab.toml` | find's synonyms, each quoting the vendor's own use of the word | a human, by name |
 | `notes.toml` | what a plan says when a call's arguments meet a condition (a restore without `unique` keeps the archive's identity), or for every call to the address; advice, never a verdict | a human, by name |
-| `consult.toml` | the mutations whose plan takes a second look at the estate before the change, and the judge that looks (`proximo.core.consult.JUDGES`: its reads, declared in code, made through `engine.execute` under a budget; a pure function over `proximo.core.estate`); the section rides the plan and the executing receipt, and a consult that cannot finish raises the tier to the judge's worst case; advice, never a refusal | a human, by name |
+| `consult.toml` | the mutations whose plan takes a second look at the estate before the change, and the judge that looks (`proximo.core.engine.consult.JUDGES`: its reads, declared in code, made through `engine.execute` under a budget; a pure function over `proximo.core.vendor.estate`); the section rides the plan and the executing receipt, and a consult that cannot finish raises the tier to the judge's worst case; advice, never a refusal | a human, by name |
 | `args.toml` | what a call must name, judged from its own arguments (a Ceph flags change with no flags is refused) | a human, by name |
 
 ## The columns the build computes

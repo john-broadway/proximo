@@ -15,7 +15,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import proximo
-from proximo.core.mcpcompat import init_server_info, result_is_error
+from proximo.core.doors.mcpcompat import init_server_info, result_is_error
 
 CORE_TOOLS = {"proximo_find", "proximo_plan", "proximo_read", "proximo_call", "audit_entries", "audit_verify"}
 

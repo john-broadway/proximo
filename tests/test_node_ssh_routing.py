@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from proximo.core import diagnose, engine, registry, shell, spine, wire
-from proximo.core.errors import ProximoError
+from proximo.core.engine import diagnose, engine, registry, spine
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import shell, wire
 
 
 @pytest.fixture

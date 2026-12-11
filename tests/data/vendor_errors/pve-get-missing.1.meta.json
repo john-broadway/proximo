@@ -1,0 +1,9 @@
+{
+ "body_bytes": 102,
+ "content_type": "application/json;charset=UTF-8",
+ "http_version": "HTTP/1.1",
+ "method": "GET",
+ "path": "/api2/json/nodes/pve-test4/qemu/99999/status/current",
+ "reason_phrase": "Configuration file 'nodes/pve-test4/qemu-server/99999.conf' does not exist",
+ "status": 500
+}

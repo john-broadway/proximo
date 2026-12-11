@@ -11,8 +11,9 @@ import pathlib
 
 import pytest
 
-from proximo.core import apitree, engine, memory
-from proximo.core.errors import ProximoError
+from proximo.core.engine import engine, memory
+from proximo.core.engine.errors import ProximoError
+from proximo.core.vendor import apitree
 from test_proximo_json import _at, _serve, _shipped
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

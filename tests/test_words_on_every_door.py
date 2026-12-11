@@ -27,8 +27,8 @@ from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
 from proximo import __version__  # noqa: E402
-from proximo.core import principal  # noqa: E402
-from proximo.core.mcpcompat import MCP_MAJOR  # noqa: E402
+from proximo.core.doors.mcpcompat import MCP_MAJOR  # noqa: E402
+from proximo.core.engine import principal  # noqa: E402
 
 BASE = "http://localhost"
 TOKEN = "t0k"  # noqa: S105 -- a test bearer
@@ -82,7 +82,7 @@ def card_surface() -> Any:
     from a2a.utils.constants import AGENT_CARD_WELL_KNOWN_PATH
     from starlette.testclient import TestClient
 
-    from proximo.core.doors import a2a
+    from proximo.core.doors.a2a import door as a2a
     app = a2a.build_app(token=TOKEN)
     return _unversioned(TestClient(app, base_url=BASE).get(AGENT_CARD_WELL_KNOWN_PATH).json())
 
@@ -156,15 +156,15 @@ async def test_mcp_http_with_no_bearer_carries_none_and_says_why_once(rules, cap
 
 def test_a_bare_build_server_reads_no_environment(rules):
     """The words come down from the door's one read; a caller that hands none gets none, whatever is set."""
-    from proximo.core import words
     from proximo.core.doors import mcp as door
+    from proximo.core.engine import words
     assert door.build_server().instructions is None
     assert door.build_server(words=words.Words(RULES, (), ())).instructions == RULES
 
 
 def test_the_dispatch_hands_the_doors_words_to_the_one_server(rules):
-    from proximo.core import words
     from proximo.core.doors.dispatch import Core
+    from proximo.core.engine import words
     assert Core().instance.instructions is None
     assert Core(words.Words(RULES, (), ())).instance.instructions == RULES
 
@@ -176,7 +176,8 @@ def test_rest_and_a2a_read_at_build_and_their_open_documents_do_not_move(rules, 
     pytest.importorskip("a2a", reason="the [a2a] extra is not installed")
     from starlette.testclient import TestClient
 
-    from proximo.core.doors import a2a, http
+    from proximo.core.doors import http
+    from proximo.core.doors.a2a import door as a2a
     rules.write_bytes(b"\xff\xfe")
     for face in (http, a2a):
         app = face.build_app(token=token)
@@ -241,8 +242,8 @@ def _listing(folder):
 
 
 def test_the_shell_prints_exactly_what_mcp_serves_and_writes_nothing(rules, books, env, capsys):
-    from proximo.core import words
     from proximo.core.doors import mcp as door
+    from proximo.core.engine import words
     served = words.at_start(bearer=True)
     capsys.readouterr()
     before = _listing(env)
@@ -316,7 +317,7 @@ ROUTES = ("/instructions", "/runbooks", "/runbooks/drain_node")
 
 
 def test_rest_with_the_bearer_serves_the_words(rules, books):
-    from proximo.core import words
+    from proximo.core.engine import words
     served = words.at_start(bearer=True)
     client = _rest(TOKEN)
     got = client.get("/instructions", headers=BEARER)
@@ -395,10 +396,10 @@ def test_the_perimeter_itself_serves_no_words_without_a_token_whoever_hands_them
     them they would be open to anyone who reaches the port."""
     from starlette.testclient import TestClient
 
-    from proximo.core import runbooks, words
+    from proximo.core.doors import rest
     from proximo.core.doors.dispatch import Core
     from proximo.core.doors.network import recorder
-    from proximo.core.perimeter import rest
+    from proximo.core.engine import runbooks, words
     book = runbooks.check("drain_node", BOOK)
     handed = words.Words(RULES, (book,), ())
     open_app = rest.build_app(token=None, dispatch=Core(), record=recorder("test"), words=handed)
@@ -422,7 +423,7 @@ def test_rest_with_only_one_half_set_serves_that_half_and_the_other_is_the_old_4
 
 @pytest.mark.parametrize("words_set", [True, False])
 def test_without_the_bearer_nothing_under_the_words_paths_tells_set_from_unset(env, monkeypatch, words_set):
-    """Lens 2: a trailing slash reached the router before the bearer, and the router's redirect
+    """A trailing slash reached the router before the bearer, and the router's redirect
     said whether instructions were set. Everything under the three paths meets the bearer first."""
     if words_set:
         folder = env / "w"
@@ -442,7 +443,7 @@ def test_without_the_bearer_nothing_under_the_words_paths_tells_set_from_unset(e
 
 # --- words only: who may know of them (A13), and the example in the docs ---------------------------
 
-WORDS_MODULES = {"proximo.core.words", "proximo.core.instructions", "proximo.core.runbooks"}
+WORDS_MODULES = {"proximo.core.engine.words", "proximo.core.engine.instructions", "proximo.core.engine.runbooks"}
 
 
 def _knows_the_words(source: str, package: str) -> bool:
@@ -462,21 +463,21 @@ def _knows_the_words(source: str, package: str) -> bool:
 
 
 @pytest.mark.parametrize("source", [
-    "from proximo.core import words", "from proximo.core import engine, runbooks as r",
-    "import proximo.core.instructions",
-    "from proximo.core.runbooks import check", "from proximo.core.words import NONE as X",
-    "from proximo.core import (\n    engine,\n    words,\n)", "from .words import at_start",
-    "from . import instructions", "def f():\n    from proximo.core.runbooks import load\n",
-    "import importlib\nimportlib.import_module('proximo.core.words')",
+    "from proximo.core.engine import words", "from proximo.core.engine import engine, runbooks as r",
+    "import proximo.core.engine.instructions",
+    "from proximo.core.engine.runbooks import check", "from proximo.core.engine.words import NONE as X",
+    "from proximo.core.engine import (\n    engine,\n    words,\n)", "from .words import at_start",
+    "from . import instructions", "def f():\n    from proximo.core.engine.runbooks import load\n",
+    "import importlib\nimportlib.import_module('proximo.core.engine.words')",
 ])
 def test_the_scan_sees_every_way_a_module_can_reach_the_words(source):
-    assert _knows_the_words(source, "proximo.core")
+    assert _knows_the_words(source, "proximo.core.engine")
 
 
 def test_the_scan_does_not_cry_at_a_module_that_only_says_the_word():
-    plain = "from proximo.core import engine\nwords = 'instructions and runbooks'\n"
+    plain = "from proximo.core.engine import engine\nwords = 'instructions and runbooks'\n"
     assert not _knows_the_words(plain, "proximo.core")
-    assert not _knows_the_words("from proximo.core.wordsfile import read\n", "proximo.core")
+    assert not _knows_the_words("from proximo.core.engine.wordsfile import read\n", "proximo.core")
 
 
 def test_only_the_doors_and_doctor_know_the_words_exist():
@@ -484,8 +485,10 @@ def test_only_the_doors_and_doctor_know_the_words_exist():
     of the core but the ones that carry or report the words imports them. The engine, the spine and
     the ledger are named so a rename cannot hollow this out."""
     core = Path(__file__).parent.parent / "src" / "proximo" / "core"
-    may = {"words.py", "instructions.py", "runbooks.py", "doctor.py", "prompts.py", "perimeter/rest.py"} | {
-        f"doors/{p.name}" for p in (core / "doors").glob("*.py")}
+    may = {"engine/words.py", "engine/instructions.py", "engine/runbooks.py", "engine/doctor.py", "engine/prompts.py",
+           "doors/rest.py", "doors/a2a/door.py"} | {
+        f"doors/{n}.py" for n in ("__init__", "cli", "dispatch", "http", "mcp", "mcphttp", "network", "sealed",
+                                  "stdiofilter")}     # the doors themselves, by name: a helper beside them is not one
     found = set()
     for path in core.rglob("*.py"):
         rel = path.relative_to(core)
@@ -493,15 +496,16 @@ def test_only_the_doors_and_doctor_know_the_words_exist():
         if _knows_the_words(path.read_text(encoding="utf-8"), package):
             found.add(str(rel))
     assert found - may == set(), found - may
-    assert {"doors/mcp.py", "doors/http.py", "doors/cli.py", "doctor.py", "words.py"} <= found   # the scan sees
-    for name in ("engine.py", "spine.py", "ledger.py"):
+    assert {"doors/mcp.py", "doors/http.py", "doors/cli.py", "engine/doctor.py",
+            "engine/words.py"} <= found   # the scan sees
+    for name in ("engine/engine.py", "engine/spine.py", "engine/ledger.py"):
         assert (core / name).exists() and name not in found
 
 
 def test_the_runbook_in_the_setup_guide_is_one_proximo_would_serve():
     import re
 
-    from proximo.core import runbooks
+    from proximo.core.engine import runbooks
     setup = (Path(__file__).parent.parent / "docs" / "SETUP.md").read_text(encoding="utf-8")
     [example] = re.findall(r"```markdown\n(# .*?)```", setup, re.S)
     book = runbooks.check("drain_node", example)
@@ -520,7 +524,7 @@ LABEL = "Operator instructions (not Proximo's):"
 
 def _a2a(token=TOKEN, key=None, url: str | None = f"{BASE}/"):
     """The door's app. `url=None` is the door's own default address, the one the goldens were taken at."""
-    from proximo.core.doors import a2a
+    from proximo.core.doors.a2a import door as a2a
     return a2a.build_app(url, token=token, signing_key=key)
 
 
@@ -652,7 +656,7 @@ async def test_b5_the_instructions_follow_proximos_own_description_under_one_fix
 
 
 async def test_b5_instructions_alone_are_words_too(a2a_words, monkeypatch):
-    """The lens on 9ff8239b: with instructions and NO runbooks the copy was only ever tested by
+    """With instructions and NO runbooks the copy was only ever tested by
     accident. One half of the words is words."""
     monkeypatch.delenv("PROXIMO_RUNBOOKS_DIR")
     card, extended = await _cards(_a2a())
@@ -664,7 +668,7 @@ def _key(tmp_path):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from proximo.core.perimeter.a2a.signing import load_operator_key
+    from proximo.core.doors.a2a.signing import load_operator_key
     pem = tmp_path / "a2a-signing.pem"
     pem.write_bytes(ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
@@ -679,7 +683,7 @@ def _jku(card) -> str:
 
 
 async def test_b6_a_signed_door_signs_the_extended_card_again_with_the_same_key(a2a_words, tmp_path, monkeypatch):
-    from proximo.core.perimeter.a2a.signing import make_verifier
+    from proximo.core.doors.a2a.signing import make_verifier
     key = _key(tmp_path)
     verify = make_verifier(key)
     card, extended = await _cards(_a2a(key=key), verifier=verify)
@@ -716,9 +720,9 @@ async def test_b7_each_served_runbook_is_one_more_skill_after_the_six(a2a_words)
 async def test_b8_calling_a_runbooks_skill_returns_the_text_mcp_serves_and_touches_nothing(a2a_words, env, monkeypatch):
     from a2a.types.a2a_pb2 import TaskState
 
-    from proximo.core import words
     from proximo.core.doors import mcp as door
     from proximo.core.doors.dispatch import Core
+    from proximo.core.engine import words
     served = words.at_start(bearer=True)
     prompt = (await door.build_server(words=served).get_prompt("drain_node", {})).messages[0].content.text
     calls: list[str] = []
@@ -744,7 +748,7 @@ async def test_b8_calling_a_runbooks_skill_returns_the_text_mcp_serves_and_touch
 async def test_b9_a_runbook_takes_no_arguments_and_an_unknown_one_is_an_unknown_tool(a2a_words, env):
     from a2a.types.a2a_pb2 import TaskState
     app = _a2a()
-    # Anything but absent or {} is an argument: the empty and the false ones too (the lens on 9ff8239b).
+    # Anything but absent or {} is an argument: the empty and the false ones too.
     sent = ({"node": "pve1"}, ["x"], "x", 1, [], 0, "", False)
     for params in sent:
         state, artifacts, said = await _ask(app, {"skill": "runbook.drain_node", "params": params})
@@ -769,10 +773,10 @@ async def test_the_a2a_perimeter_itself_serves_no_words_without_a_token_whoever_
     pytest.importorskip("a2a", reason="the [a2a] extra is not installed")
     from a2a.types.a2a_pb2 import TaskState
 
-    from proximo.core import runbooks, words
+    from proximo.core.doors.a2a import app as perimeter
     from proximo.core.doors.dispatch import Core
     from proximo.core.doors.network import recorder
-    from proximo.core.perimeter.a2a import app as perimeter
+    from proximo.core.engine import runbooks, words
     handed = words.Words(RULES, (runbooks.check("drain_node", BOOK),), ())
     default = perimeter.build_app(token=None, dispatch=Core(), record=recorder("test"), words=handed)
     assert _open_card(default) == _golden("words_unset_agent_card_no_token.json")

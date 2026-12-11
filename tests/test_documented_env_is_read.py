@@ -1,6 +1,6 @@
 """Every `PROXIMO_*` the operator is told to set is one the core reads, or one it refuses.
 
-Lens 2 (2026-10-18) found `PROXIMO_NODE` (read again since default-node came back) in the README
+A review (2026-10-18) found `PROXIMO_NODE` (read again since default-node came back) in the README
 quickstart, SETUP, mint's steps, the env example and the LXC installer, and `PROXIMO_LEDGER_REDACT`
 in the env example: read by nothing,
 so a setting that looked like configuration did nothing. A name the code reads is an exact string
@@ -15,12 +15,13 @@ import re
 import subprocess
 from pathlib import Path
 
-from proximo.core import spine, wire
+from proximo.core.engine import spine
+from proximo.core.vendor import wire
 
 ROOT = Path(__file__).parents[1]
 SRC = ROOT / "src" / "proximo"
 # Every tracked file an operator reads, found from git, never listed by hand: a hand list missed the
-# man page and the LXC manifest (lens 3, 10-18). History (CHANGELOG, debian/changelog) and the
+# man page and the LXC manifest. History (CHANGELOG, debian/changelog) and the
 # internal plans and specs are records of what was, not instructions.
 _OPERATOR = re.compile(r"^([^/]+\.md|docs/[^/]+\.md|debian/.+|packaging/.+|\.github/CONTRIBUTING\.md)$")
 _HISTORY = {"CHANGELOG.md", "CLAUDE.md", "debian/changelog"}
@@ -69,7 +70,7 @@ def test_the_reader_sees_a_constant_and_a_composed_name():
     assert "PROXIMO_FORBID" in names and "PROXIMO_PBS_TOKEN_PATH" in names and "PROXIMO_HTTP_PORT" in names
     assert "PROXIMO_MCP_HTTP_STATELESS" in names                       # through `_flag("STATELESS")`
     assert "PROXIMO_NODE" in names                                      # read again: the default-node capability
-    assert "PROXIMO_LEDGER_REDACT" not in names   # the control: a name the lens found documented and read by nothing
+    assert "PROXIMO_LEDGER_REDACT" not in names   # the control: a name the review found documented and read by nothing
 
 
 def test_every_documented_proximo_name_is_read_or_refused():

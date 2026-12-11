@@ -20,7 +20,8 @@ import re
 
 import pytest
 
-from proximo.core import engine, risk, shell, spine
+from proximo.core.engine import engine, risk, spine
+from proximo.core.vendor import shell
 
 NODE, CT = "pve1", "105"
 EXEC, PSQL = f"/nodes/{NODE}/lxc/{CT}/exec", f"/nodes/{NODE}/lxc/{CT}/psql"
@@ -259,7 +260,7 @@ def test_a_psql_receipt_never_carries_the_sql(box, monkeypatch):
         assert SECRET.encode() not in f.read()
 
 
-# --- the allowlist: every destructive label, every read option, the caps (lens round 2) ---------------
+# --- the allowlist: every destructive label, every read option, the caps ---------------
 
 @pytest.mark.parametrize("cmd,label", [
     (["rm", "-rf", "/x"], "rm -rf"), (["dd", "if=/dev/zero", "of=/x"], "dd"), (["mkfs.ext4", "/dev/x"], "mkfs"),

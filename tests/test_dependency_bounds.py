@@ -118,7 +118,7 @@ def test_the_mcp_bounds_admit_exactly_the_supported_majors():
             f"excludes it")
     assert spec.contains("1.24"), (
         f"the range {spec} excludes the measured floor 1.24 itself — a silently RAISED floor "
-        "is a compat break for adopters on the proven releases (the first lens caught this "
+        "is a compat break for adopters on the proven releases (the first review caught this "
         "assertion missing: without it, '>=1.28,<3' passed every bounds test)")
     assert not spec.contains("1.23.0"), (
         f"the range {spec} admits releases below the measured floor 1.24 — 1.21.1-1.23 import "

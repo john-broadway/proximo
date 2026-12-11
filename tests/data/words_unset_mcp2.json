@@ -263,7 +263,7 @@
    "annotations": {
     "readOnlyHint": true
    },
-   "description": "READ-ONLY: run a GET by /path, or by words with no slash. args = query parameters (params: old name). Rows come lean with a total; fields='all' or 'name,status' for others; over the cap you get counts and a next line. since='24h': what changed, from the door's snapshots. wait=N on .../tasks/{upid}/status waits up to N s (max 600). diagnose=true on a node or guest path: health and advisory flags. Credentials come back withheld.",
+   "description": "READ-ONLY: run a GET by /path, or by words with no slash. args = query parameters (params: old name). The vendor's data comes whole; fields='name,status' keeps only those keys. since='24h': what changed, from the door's snapshots. wait=N on .../tasks/{upid}/status waits up to N s (max 600). diagnose=true on a node or guest path: health and advisory flags. Credentials come back withheld.",
    "inputSchema": {
     "properties": {
      "args": {
