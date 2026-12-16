@@ -2,7 +2,7 @@
 
 plane: pve
 
-Reads only: never write. Lists: read plain first, and an empty list ends there (fields= on an empty list is refused). Otherwise read again with the fields named. An answer that fails or is refused is unread.
+Reads only: never write. Lists: read plain first, and an empty list ends there. Otherwise read again with the fields named. An answer that fails or is refused is unread.
 
 1. GET /nodes (fields=node,status). Each offline node is unread.
 2. For each online {node}: GET /nodes/{node}/time (fields=time) for now. GET /nodes/{node}/tasks with typefilter=vzdump, since=now minus the operator's window (7 days if none given), limit=4, start=0 (fields=upid,id,status,starttime); then start=4, 8 and on until a page has fewer than 4. Any page unread: that node's backups are unknown.
