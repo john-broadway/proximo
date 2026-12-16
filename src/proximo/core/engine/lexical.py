@@ -63,7 +63,7 @@ def is_typo(said: str, word: str) -> bool:
     """`said` is `word` with one slip of the fingers: a swap of neighbours, a letter dropped or
     doubled inside the word (not at an end: `route` is a word, not a `router` with a slip), or a
     letter struck for the key beside it. The first letter must be right."""
-    if said == word or not said or said[0] != word[0]:
+    if said == word or not said or not word or said[0] != word[0]:
         return False
     if len(said) == len(word):
         diff = [i for i in range(len(said)) if said[i] != word[i]]

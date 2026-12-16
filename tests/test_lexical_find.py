@@ -152,6 +152,7 @@ def test_the_typo_shapes_are_what_keeps_a_near_word_out_of_the_answer():
     assert not lexical.is_typo("storagx", "storage")                   # x is not
     assert not lexical.is_typo("router", "route") and not lexical.is_typo("routes", "route")   # an end
     assert not lexical.is_typo("nsapshot", "snapshot")                 # the first letter is right
+    assert not lexical.is_typo("s", "") and not lexical.is_typo("", "s")   # an empty word: no typo, no IndexError
 
 
 @pytest.mark.parametrize("length", [6, 8, 9, 12])

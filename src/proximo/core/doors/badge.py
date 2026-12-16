@@ -148,7 +148,8 @@ def load_pins(dir_path: str) -> dict[str, PinnedCaller]:
     st = os.stat(dir_path)
     if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         raise RuntimeError(
-            f"PROXIMO_CALLER_KEYS_DIR={dir_path!r} is group- or world-writable — refusing.")
+            f"PROXIMO_CALLER_KEYS_DIR={dir_path!r} is group- or world-writable — refusing; "
+            f"`chmod go-w` it (a login umask of 0002 makes a new directory group-writable).")
     pins: dict[str, PinnedCaller] = {}
     for fname in entries:
         if not fname.endswith(".jwk"):
@@ -163,7 +164,7 @@ def load_pins(dir_path: str) -> dict[str, PinnedCaller]:
         # .jwk substitutes that caller's public key and silently becomes them, so the per-file
         # mode is its own floor rather than something the directory check covers.
         if os.stat(fpath).st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-            raise RuntimeError(f"pin file {fpath!r} is group- or world-writable — refusing.")
+            raise RuntimeError(f"pin file {fpath!r} is group- or world-writable — refusing; `chmod go-w` it.")
         # One guard from raw file bytes through the constructed EC point: any parse/shape
         # failure along the way (non-JSON garbage, JSON that isn't an object, a dict missing
         # x/y or carrying malformed base64, an (x, y) pair off the curve) fails loud as the

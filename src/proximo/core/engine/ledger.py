@@ -196,13 +196,14 @@ def _algs(path: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     if not os.path.exists(path):
         return out
-    with open(path, encoding="utf-8") as f:
+    # a damaged row (a byte that is not UTF-8, deep nesting, a long int) is no entry, as a torn one is
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
         for lineno, line in enumerate(f, start=1):
             line = line.strip()
             if not line:
                 continue
             try:
-                obj = json.loads(line)
+                obj = _parse_row(line)
             except json.JSONDecodeError:
                 continue
             if isinstance(obj, dict):
@@ -369,11 +370,11 @@ def _sidecar_write(path: str, key: bytes, ident: tuple[int, int, str, str], done
 
 def _line_alg(raw: bytes) -> str | None:
     """The alg of one raw line as `_algs` reads it ("sha256" for an unkeyed row), or None for no entry."""
-    line = raw.decode("utf-8").strip()
+    line = raw.decode("utf-8", errors="surrogateescape").strip()
     if not line:
         return None
     try:
-        obj = json.loads(line)
+        obj = _parse_row(line)
     except json.JSONDecodeError:
         return None
     if not isinstance(obj, dict):
@@ -509,6 +510,7 @@ def seal_and_rotate(log_path: str, key: bytes) -> tuple[str, str]:
             # says "mixed" and names the seam, because "sha256" would be a lie about 99% of it.
             seam = seam_line(log_path) if mode == "mixed" else None
             old = AuditLedger(log_path)  # unkeyed writer: agrees with the tail in both cases
+            old._rotation_lock = False   # this run holds <log>.lock exclusive; a shared hold would wait on it
             # ledger-lifecycle housekeeping — intentionally no principal= (not a caller-attributable action)
             old.record("audit_rotate", target="ledger",
                        detail={"reason": "keyed-default upgrade", "sealed": True,
@@ -530,7 +532,9 @@ def seal_and_rotate(log_path: str, key: bytes) -> tuple[str, str]:
             fd, tmp = tempfile.mkstemp(dir=os.path.dirname(log_path) or ".", prefix=".audit-new-")
             os.close(fd)
             # ledger-lifecycle housekeeping — intentionally no principal= (not a caller-attributable action)
-            AuditLedger(tmp, key=key).record(
+            genesis = AuditLedger(tmp, key=key)
+            genesis._rotation_lock = False   # no one else knows this path; a hold would leave <tmp>.lock behind
+            genesis.record(
                 "audit_rotate", target="ledger",
                 detail={"prev_log": os.path.basename(archive_path),
                         "prev_head": sealed_head, "prev_alg": mode if seam else "sha256",
@@ -565,6 +569,9 @@ class AuditLedger:
         #: Called with this ledger after each row lands, outside the lock. `open_ledger` installs
         #: the off-box anchor's hook on the instance ledger only; it never raises into a write.
         self.after_write: Callable[[AuditLedger], None] | None = None
+        #: Hold `<log>.lock` shared while writing a row (`_hold_rotation`). Off only for the writers
+        #: `seal_and_rotate` makes while it holds that lock exclusive itself.
+        self._rotation_lock = True
         self._refuse_if_symlinked_dir()
         directory = os.path.dirname(path)
         if directory:
@@ -619,11 +626,15 @@ class AuditLedger:
     @staticmethod
     def _entry_of(raw: bytes) -> tuple[str, str | None] | None:
         """(entry_hash, alg) when one raw line is an entry the chain extends, else None."""
-        line = raw.decode("utf-8").strip()
+        # A tail no writer finished is junk, never a crash. A write cut inside a character (rows keep
+        # non-ASCII raw), a row nested past the recursion limit, or an int past the digit limit raised
+        # out of here on every record() and head() after it, so one torn row stopped every later row.
+        # verify() already read all three as a broken row (`_read_rows`, `_parse_row`); so does this.
+        line = raw.decode("utf-8", errors="surrogateescape").strip()
         if not line:
             return None
         try:
-            entry = json.loads(line)
+            entry = _parse_row(line)
         except json.JSONDecodeError:
             return None
         # A valid-JSON non-dict line (int/list/str) would raise TypeError on the
@@ -631,7 +642,9 @@ class AuditLedger:
         # line never crashes record() mid-mutation or DoSes audit_verify/head().
         # The entry_hash VALUE must also be a str: _hash() does prev_hash.encode("ascii"),
         # so a crafted {"entry_hash": 123} would set prev to a non-str and brick record().
-        if isinstance(entry, dict) and isinstance(entry.get("entry_hash"), str):
+        # ...and ASCII: _hash() encodes it as ASCII, so a planted "é"*64 (or a byte that is not UTF-8, read back as
+        # a surrogate) raised UnicodeEncodeError out of every record() after it (2026-12-15).
+        if isinstance(entry, dict) and isinstance(entry.get("entry_hash"), str) and entry["entry_hash"].isascii():
             return entry["entry_hash"], entry.get("alg")
         return None
 
@@ -686,6 +699,55 @@ class AuditLedger:
         # have appends silently redirected onto (and, via O_CREAT, potentially created at) an
         # arbitrary target the service can write — that's a containment escape on the PROVE
         # ledger. Opening a symlinked ledger path raises OSError (ELOOP) instead of following it.
+        rotation = self._hold_rotation()
+        try:
+            entry = self._append(body, session, last)
+        finally:
+            if rotation is not None:
+                os.close(rotation)               # releases the shared hold
+        if self.after_write is not None:
+            try:
+                self.after_write(self)
+            except Exception:  # noqa: BLE001, S110 -- a publish failure never fails the call that wrote the row
+                pass
+        return entry
+
+    def _hold_rotation(self) -> int | None:
+        """A SHARED hold on `<log>.lock`, the lock `seal_and_rotate` takes EXCLUSIVE for its whole run.
+
+        The row lock binds to the log's inode, and the seal renames that inode away and puts a new
+        file at the path. A writer that opened the path inside that window (a door started beside
+        the one sealing: `detect_mode` sees no log and calls it empty) created a file of its own,
+        wrote its row and returned; the seal's `os.replace` then took the path and the row was gone,
+        with both chains still verifying (2026-12-15: 3 of 200 four-door starts on an unkeyed log).
+        Held from before the log is opened, so no row is written while a seal runs. When the lock
+        cannot be opened (a directory this process cannot write, a link or directory planted at its
+        name, or a lock another user made) the hold is skipped, never the row. A seal by this user
+        fails on the same name, so it cannot race; a seal run as another user (root, by hand) while
+        doors write is the one case the hold does not cover. Root writing a row (`sudo proximo doctor`)
+        gives the lock to the log's owner: a lock left root's 0600 made the service user's next seal
+        raise PermissionError, a seal v0.58.0 ran, since only a seal made the lock there."""
+        if not self._rotation_lock:
+            return None
+        try:
+            fd = os.open(self.path + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        except OSError:
+            return None
+        try:
+            if os.geteuid() == 0:
+                try:
+                    log, lock = os.stat(self.path), os.fstat(fd)
+                    if (lock.st_uid, lock.st_gid) != (log.st_uid, log.st_gid):
+                        os.fchown(fd, log.st_uid, log.st_gid)
+                except OSError:
+                    pass        # no log yet (root is making it too) or no chown here: as before
+            fcntl.flock(fd, fcntl.LOCK_SH)
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    def _append(self, body: dict[str, Any], session: str | None, last: bool) -> dict[str, Any]:
         with open(self.path, "a+", encoding="utf-8",
                   opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW, 0o600)) as f:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
@@ -727,11 +789,6 @@ class AuditLedger:
                         _ENDED.add(session)
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        if self.after_write is not None:
-            try:
-                self.after_write(self)
-            except Exception:  # noqa: BLE001, S110 -- a publish failure never fails the call that wrote the row
-                pass
         return entry
 
     def head(self) -> str:
@@ -842,6 +899,10 @@ def verify_lines(lines: list[str], key: bytes | None, expected_head: str | None 
             # A truthy non-string entry_hash (42, [..], {..}) would crash compare_digest; treat
             # it as tamper, not an exception (a writer-with-access DoS on verify()).
             return LedgerVerification(False, count, lineno, "entry_hash missing or not a string")
+        if not found_hash.isascii():
+            # compare_digest raises TypeError on a str with non-ASCII in it, and the writer only ever
+            # writes hex: one edited row stopped audit_verify instead of naming its line (2026-12-15).
+            return LedgerVerification(False, count, lineno, "entry_hash mismatch (entry altered)")
         if not hmac.compare_digest(expected, found_hash):
             return LedgerVerification(False, count, lineno, "entry_hash mismatch (entry altered)")
         prev = entry["entry_hash"]
@@ -908,7 +969,7 @@ def parse_lines(lines: list[str]) -> list[dict]:
         if not raw:
             continue
         try:
-            entry = json.loads(raw)
+            entry = _parse_row(raw)
         except json.JSONDecodeError:
             continue
         if isinstance(entry, dict):
@@ -1032,7 +1093,7 @@ def verify_chain(path: str, key: bytes | None) -> LedgerVerification:
             return LedgerVerification(False, count, lineno, UNENCODABLE, tuple(segments))
         expected = _hash(body, prev, key if alg == _KEY_ALG else None)
         found = entry.get("entry_hash")
-        if not isinstance(found, str) or not hmac.compare_digest(expected, found):
+        if not isinstance(found, str) or not found.isascii() or not hmac.compare_digest(expected, found):
             return LedgerVerification(False, count, lineno, "entry_hash mismatch (entry altered)",
                                       tuple(segments))
         prev = found
@@ -1136,7 +1197,7 @@ def read_entries(limit: int = 20, target: str | None = None, action: str | None 
             "it is the absence of a log. Check PROXIMO_AUDIT_LOG points where the server writes.")
     rows: list[dict] = []
     total = 0
-    with open(log_path, encoding="utf-8") as f:
+    with open(log_path, encoding="utf-8") as f:   # bytes that are not text refuse: the chain does not hold
         for raw in f:
             raw = raw.strip()
             if not raw:
@@ -1145,6 +1206,12 @@ def read_entries(limit: int = 20, target: str | None = None, action: str | None 
                 entry = json.loads(raw)
             except json.JSONDecodeError:
                 continue          # verify() is what judges integrity; this one only reads
+            except RecursionError:
+                # a row nested past the limit refuses as a 5,000-digit int already does (ValueError),
+                # where it was a traceback out of `proximo-core audit entries`
+                raise ValueError("a row is nested too deep to read") from None
+            if not isinstance(entry, dict):
+                continue          # JSON, but no entry: a bare number raised AttributeError below
             total += 1
             if target and target != entry.get("target"):
                 continue

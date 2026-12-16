@@ -70,6 +70,79 @@ def test_badge_mint_round_trips_against_written_jwk(tmp_path, capsys):
     assert verify_badge(badge, pins) == "fleet-7"     # real round-trip, not a string check
 
 
+def test_badge_mint_jwk_loads_under_a_group_writable_umask(tmp_path, capsys):
+    # Ubuntu's USERGROUPS_ENAB gives a login umask of 0002. The JWK mint writes must still load:
+    # load_pins refuses a group-writable pin, so mint sets the mode itself, whatever the umask.
+    key_path = _write_key(tmp_path)
+    jwk_out = tmp_path / "fleet-7.jwk"
+    old = os.umask(0o002)
+    try:
+        assert mcp.main(["badge", "mint", "--key", str(key_path), "--sub", "fleet-7", "--jwk-out", str(jwk_out)]) == 0
+    finally:
+        os.umask(old)
+    badge = capsys.readouterr().out.strip()
+    assert os.stat(jwk_out).st_mode & 0o777 == 0o644
+    assert verify_badge(badge, load_pins(str(tmp_path))) == "fleet-7"
+
+
+def test_badge_mint_tightens_a_loose_jwk_it_overwrites(tmp_path, capsys):
+    # Re-minting over an existing group-writable JWK must not keep the loose mode open() would keep.
+    key_path = _write_key(tmp_path)
+    jwk_out = tmp_path / "fleet-7.jwk"
+    jwk_out.write_text("{}")
+    os.chmod(jwk_out, 0o666)  # noqa: S103 -- the loose mode under test
+    assert mcp.main(["badge", "mint", "--key", str(key_path), "--sub", "fleet-7", "--jwk-out", str(jwk_out)]) == 0
+    badge = capsys.readouterr().out.strip()
+    assert os.stat(jwk_out).st_mode & 0o777 == 0o644
+    assert verify_badge(badge, load_pins(str(tmp_path))) == "fleet-7"
+
+
+def test_badge_mint_keeps_the_old_jwk_when_its_mode_cannot_be_set(tmp_path, monkeypatch, capsys):
+    # fchmod needs ownership: over a writable file someone else owns it fails. The old JWK must
+    # survive that (set the mode first, empty the file after), and the refusal must name the file.
+    key_path = _write_key(tmp_path)
+    jwk_out = tmp_path / "fleet-7.jwk"
+    jwk_out.write_text('{"old": true}')
+
+    def _eperm(fd, mode):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "fchmod", _eperm)
+    assert mcp.main(["badge", "mint", "--key", str(key_path), "--sub", "fleet-7", "--jwk-out", str(jwk_out)]) != 0
+    err = capsys.readouterr().err
+    assert jwk_out.read_text() == '{"old": true}'
+    assert str(jwk_out) in err
+
+
+
+def test_badge_mint_leaves_no_empty_jwk_when_a_new_files_mode_cannot_be_set(tmp_path, monkeypatch, capsys):
+    # a filesystem that refuses chmod (vfat without quiet): the file this mint just made was left
+    # behind empty, and an empty .jwk in PROXIMO_CALLER_KEYS_DIR stops load_pins for every caller
+    key_path = _write_key(tmp_path)
+    jwk_out = tmp_path / "fleet-7.jwk"
+
+    def _eperm(fd, mode):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "fchmod", _eperm)
+    assert mcp.main(["badge", "mint", "--key", str(key_path), "--sub", "fleet-7", "--jwk-out", str(jwk_out)]) != 0
+    assert str(jwk_out) in capsys.readouterr().err
+    assert not jwk_out.exists()
+
+
+def test_badge_mint_leaves_no_partial_jwk_when_the_write_fails(tmp_path, monkeypatch, capsys):
+    # a full disk inside the write left the file this mint made empty or cut short, and a broken
+    # .jwk in PROXIMO_CALLER_KEYS_DIR stops load_pins for every caller (found by GLM, 2026-12-15)
+    key_path = _write_key(tmp_path)
+    jwk_out = tmp_path / "fleet-7.jwk"
+
+    def _enospc(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(json, "dump", _enospc)
+    assert mcp.main(["badge", "mint", "--key", str(key_path), "--sub", "fleet-7", "--jwk-out", str(jwk_out)]) != 0
+    assert not jwk_out.exists()
+
 def test_badge_mint_exp_flag_lands_expected_lifetime(tmp_path, capsys):
     key_path = _write_key(tmp_path)
     before = int(time.time())
@@ -154,3 +227,28 @@ def test_badge_mint_refuses_a_world_readable_private_key(tmp_path, capsys):
     err = _refused(["badge", "mint", "--key", str(key), "--sub", "fleet-7",
                     "--jwk-out", str(tmp_path / "o.jwk")], capsys)
     assert "group" in err or "world" in err or "readable" in err
+
+
+@pytest.mark.parametrize("name", ["other.jwk", "fleet-7.pub"])
+def test_badge_mint_says_when_the_pin_name_will_not_match_the_sub(tmp_path, capsys, name):
+    # 2026-12-15 (an operator-error pass): a pin named anything but <sub>.jwk is skipped or names another
+    # caller, and the badge is refused at the door with nothing at the mint to say why
+    key_path = _write_key(tmp_path)
+    out = tmp_path / name
+    assert mcp.main(["badge", "mint", "--key", str(key_path), "--sub", "fleet-7", "--jwk-out", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert "will be refused at the door" in err and "<sub>.jwk" in err
+
+
+def test_badge_mint_says_nothing_more_when_the_pin_name_matches(tmp_path, capsys):
+    key_path = _write_key(tmp_path)
+    assert mcp.main(["badge", "mint", "--key", str(key_path), "--sub", "fleet-7",
+                     "--jwk-out", str(tmp_path / "fleet-7.jwk")]) == 0
+    assert "refused at the door" not in capsys.readouterr().err
+
+
+def test_badge_mint_unsafe_sub_says_to_pick_another_sub_not_only_a_path(tmp_path, capsys):
+    # the old hint ("pass --jwk-out explicitly") led to a pin the door can never match to that sub
+    key_path = _write_key(tmp_path)
+    err = _refused(["badge", "mint", "--key", str(key_path), "--sub", "deploy/prod"], capsys)
+    assert "pick a --sub with no path in it" in err

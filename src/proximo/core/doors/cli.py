@@ -368,6 +368,7 @@ def badge_main(argv: list[str]) -> int:
     import time  # noqa: PLC0415
 
     from proximo.core.doors.badge import _b64url_dec, mint_badge, public_jwk  # noqa: PLC0415
+    from proximo.core.engine.principal import sanitize_id  # noqa: PLC0415
     from proximo.core.engine.secretfile import refuse_exposed_secret, register_secret  # noqa: PLC0415
 
     ap = _Parser(prog="proximo-core badge")
@@ -405,18 +406,51 @@ def badge_main(argv: list[str]) -> int:
             # swallow a traversal instead of refusing it, so safe must equal the argument).
             safe = os.path.basename(ns.sub)
             if not safe or safe in (".", "..") or safe != ns.sub:
-                raise ValueError(f"--sub {ns.sub!r} is not a safe filename stem for the default JWK path; "
-                                 "pass --jwk-out explicitly")
+                raise ValueError(f"--sub {ns.sub!r} is not a safe filename stem for the default JWK path; a door "
+                                 "names a caller by its pin's file name (<sub>.jwk), so pick a --sub with no "
+                                 "path in it (--jwk-out only chooses where that file goes)")
             out = os.path.join(os.path.dirname(os.path.abspath(ns.key)), f"{safe}.jwk")
         if os.path.islink(out):
             raise ValueError(f"refusing to write JWK to a symlink: {out}")
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(jwk, f, indent=2)
+        # load_pins refuses a group- or world-writable pin, so the mode is set here, not left to the
+        # umask: a login umask of 0002 (Ubuntu's USERGROUPS_ENAB) made this file 0664, and the pin
+        # the operator was told to copy was then refused. fchmod also sets the mode of a file being
+        # re-minted. It runs before the truncate: it needs ownership, and a writable file someone
+        # else owns must keep its old content when it fails. A file this mint made is removed then:
+        # left empty in PROXIMO_CALLER_KEYS_DIR, it stops load_pins for every caller.
+        try:
+            fd, made = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644), True
+        except FileExistsError:
+            fd, made = os.open(out, os.O_WRONLY | os.O_NOFOLLOW), False
+        try:
+            os.fchmod(fd, 0o644)
+            os.ftruncate(fd, 0)
+        except OSError as e:
+            os.close(fd)
+            if made:
+                os.unlink(out)
+            raise ValueError(f"cannot write the JWK to {out}: could not set its mode to 0644 ({e.strerror}); "
+                             "remove the file or pass another --jwk-out") from e
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(jwk, f, indent=2)
+        except BaseException:
+            if made:
+                os.unlink(out)     # a full disk cut it short: no broken pin left behind
+            raise
         print(mint_badge(pem, ns.sub, exp=exp))
         if exp is None:
             _say("no --exp given: the badge expires after the default 30d (never minted without an expiry); "
                  "pass --exp <int><s|m|h|d> to change the lifetime.")
         _say(f"pinned public key written to {out}; copy it into the operator's PROXIMO_CALLER_KEYS_DIR")
+        # load_pins names a caller by the pin's file name and verify_badge holds the badge's sub to that
+        # name, so a pin named anything but <sub>.jwk is skipped or names someone else, and this badge is
+        # refused at the door ("badge sub does not match..."), far from the mint that caused it.
+        base = os.path.basename(out)
+        if not base.endswith(".jwk") or sanitize_id(base[:-4]) != sanitize_id(ns.sub):
+            _say(f"note: a door names this caller by the pin's file name, and {base!r} does not name "
+                 f"{ns.sub!r}: as written this badge will be refused at the door. Name the file "
+                 f"<sub>.jwk when you copy it in (a --sub with '/' in it can never match a file name).")
         return EXIT_OK
     except Exception as e:  # noqa: BLE001 -- the verb's contract: one prefixed line, rc 3, never a traceback
         _say(f"proximo-core badge: {safe_text(str(e)) or type(e).__name__}")
