@@ -504,7 +504,7 @@ plane: pve
 3. Show each plan to the operator and wait for a yes before any call.
 ```
 
-For full ones, see `packaging/runbooks/`: `restore_test.md` (prove a VM backup by restoring a copy), `ct_restore_test.md` (the same for a container), `snapshot_change.md` (change a VM with a snapshot to fall back on), `clone_dev_vm.md` (build a dev VM from a cloud-init template), `snapshot_hygiene.md` (old and leftover snapshots), `decommission_guest.md` (remove a guest for good), and five read-only checks: `backup_coverage.md`, `backup_failures.md`, `storage_capacity.md`, `cert_expiry.md` and `update_check.md`.
+For full ones, see `packaging/runbooks/`: `restore_test.md` (prove a VM backup by restoring a copy), `ct_restore_test.md` (the same for a container), `snapshot_change.md` (change a VM with a snapshot to fall back on), `clone_dev_vm.md` (build a dev VM from a cloud-init template), `snapshot_hygiene.md` (old and leftover snapshots), `decommission_guest.md` (remove a guest for good), `redteam_lab.md` (clone an attack box and targets onto a sealed bridge, then reset or tear down), and eight read-only checks: `backup_coverage.md`, `backup_failures.md`, `storage_capacity.md`, `cert_expiry.md`, `update_check.md`, `load_watch.md` (a guest and its node before, during and after a load the operator runs), `fit_check.md` (does a guest fit in its node's free memory before it starts) and `token_audit.md` (API tokens, their expiry and what they can do).
 
 The first line is the title (`# ` and 1 to 80 printable characters). The next line that is not
 blank names one plane: `plane: pve`, `pbs`, `pmg` or `pdm`. A procedure that spans two products is

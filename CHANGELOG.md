@@ -2,6 +2,10 @@
 
 All notable changes to Proximo. Format loosely follows Keep a Changelog; versions are SemVer.
 
+## [Unreleased]
+
+**Four more example operator runbooks** in `packaging/runbooks/`. `redteam_lab.md` builds a sealed lab: it checks the lab bridge has no ports and no host address, clones an attack box and targets from templates, re-points every NIC onto that bridge and reads it back before the first start, snapshots each `clean`, then resets or tears down on a separate yes. `load_watch.md` is read-only: a guest and its node before, during and after a load the operator runs, with the tasks that could skew the numbers; it tells the operator when to stop the load and never stops it itself. `fit_check.md` is read-only: whether a stopped guest fits in its node's free memory with a reserve kept, counting what the running guests may still take. `token_audit.md` is read-only: every API token with its expiry, privilege separation and the roles it holds, flagging tokens that never expire, stand in for their whole user, or hold a privilege that changes things. From kevwillow. Each is checked step by step against root's view on PVE 9 and PVE 8; `redteam_lab` and `load_watch` were also followed by an AI agent on both.
+
 ## [0.59.0] — 2026-12-16
 
 **Proximo supports mcp 2.x only.** Installs pinned to mcp 1.x are no longer supported. The dependency is now `mcp>=2.3.0,<3` (it was `mcp>=1.24,<3`); the 1.x code paths, the 1.x CI legs and the 1.x smoke leg are deleted. Proximo follows the latest major of the official SDK. The lockfile and every export already ran on 2.x, so only an environment that held mcp below 2.3.0 must upgrade it.
