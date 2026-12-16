@@ -2,7 +2,7 @@
 
 plane: pve
 
-Reads only: never add, change or remove a token or a permission. Lists: read plain first, and an empty list ends there (fields= on an empty list is refused). An answer that fails or is refused is unread: say so, never "no tokens".
+Reads only: never add, change or remove a token or a permission. Lists: read plain first, and an empty list ends there. An answer that fails or is refused is unread: say so, never "no tokens".
 
 1. GET /access/users with full=1. root@pam is always there: a list without it hides users this token may not see (it needs Sys.Audit on the access tree), so every token is unread. For each user, each entry in tokens is a token named user!tokenid: note expire (0 or missing is never), privsep and comment.
 2. For each token, GET /access/permissions with userid set to its name: each path it holds privileges on, as Proxmox works them out, and whether each propagates (1). privsep 0 holds all its user holds; privsep 1 only what both its own rows and its user give, so a row naming the token can promise more than it gets. An empty answer: it holds nothing.
