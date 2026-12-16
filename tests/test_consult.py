@@ -505,14 +505,23 @@ def test_a_volume_with_no_owner_in_its_name_reads_complete_when_no_guest_names_i
     assert c["complete"] is True and c["raise_to"] is None
 
 
-def test_an_estate_with_no_guests_at_all_reads_incomplete(armed_plane, monkeypatch):
-    """KNOWN LOUD: the resources read asks for named fields, and the door refuses a projection of
-    an empty list ('the rows are not records'), so a cluster with no guest reads incomplete. The
-    worst case on a guestless box, never a quiet one."""
+def test_an_estate_with_no_guests_at_all_reads_complete_when_the_token_sees_every_guest(armed_plane, monkeypatch):
+    """The resources read asks for named fields, and a cluster with no guest answers an empty list. Until
+    #142 item 26 the door refused to project it ('the rows are not records'), so a guestless box read
+    incomplete whatever the token held. No rows is an answer: with the permission map showing the token
+    sees every guest, no guest names the volume and the read is complete."""
+    path = "/nodes/pve1/storage/local/content/local:iso%2Fx.iso"
+    _serve(monkeypatch, {"/cluster/resources": [], "/access/permissions": SIGHTED, path: {"format": "iso"}})
+    c = consult.run(_delete_row(), path, {}, armed_plane, None)
+    assert c["complete"] is True and c["raise_to"] is None
+
+
+def test_an_estate_with_no_guests_and_no_proof_of_sight_still_reads_incomplete(armed_plane, monkeypatch):
+    """The control: an empty list from a token whose sight could not be read is not 'none'. It fails closed."""
     path = "/nodes/pve1/storage/local/content/local:iso%2Fx.iso"
     _serve(monkeypatch, {"/cluster/resources": [], path: {"format": "iso"}})
     c = consult.run(_delete_row(), path, {}, armed_plane, None)
-    assert c["complete"] is False and c["raise_to"] == "destructive" and "/cluster/resources" in c["why"]
+    assert c["complete"] is False and c["raise_to"] == "destructive"
 
 
 def _pending_guest(monkeypatch, vol, rows):

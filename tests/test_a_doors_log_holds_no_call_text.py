@@ -298,7 +298,7 @@ def test_a_network_door_withholds_from_its_first_request(monkeypatch, caplog):
 
 
 def test_a_line_the_mcp_library_writes_on_the_root_logger_is_held_too(vendor, caplog):
-    """The MCP library of major 1 writes a frame it cannot read with `logging.warning(f"...")`: the root logger, the
+    """The MCP library can write a frame it cannot read with `logging.warning(f"...")`: the root logger, the
     caller's frame whole. The rule goes by the file that logged as well as by the logger's name."""
     import os
 
@@ -335,3 +335,85 @@ def test_a_network_door_serves_no_websocket(monkeypatch):
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
     guard.serve(object(), host="127.0.0.1", port=0)
     assert seen.get("ws") == "none", seen
+
+
+# --- the rule's edges: which files, which logger names, which words ------------------------------------------------
+
+def test_a_root_line_is_held_by_the_librarys_own_files_not_by_a_folder_name_in_the_path(vendor, caplog):
+    """The file rule is the installed library's own folders. An install path that happens to hold a folder named
+    `mcp` or `a2a` does not make the embedder's own root-logger lines the library's."""
+    from proximo.core.doors import mcp as door
+    door.build_server()
+    caplog.set_level(logging.INFO)
+    root = logging.getLogger()
+    for path in (f"{os.sep}opt{os.sep}mcp{os.sep}venv{os.sep}proximo{os.sep}core{os.sep}doors{os.sep}guard.py",
+                 f"{os.sep}srv{os.sep}a2a{os.sep}app.py"):
+        root.handle(root.makeRecord("root", logging.WARNING, path, 7, "ours: wrenmark %s", ("wrenmark",), None))
+    assert caplog.text.count("ours: wrenmark wrenmark") == 2, caplog.text
+    import a2a
+    assert a2a.__file__ is not None
+    held = os.path.join(os.path.dirname(a2a.__file__), "server", "x.py")
+    root.handle(root.makeRecord("root", logging.WARNING, held, 9, "theirs: kitemark", (), None))
+    assert "kitemark" not in caplog.text and "x.py:9" in caplog.text, caplog.text
+
+
+def test_a_logger_name_is_held_by_the_library_it_names_not_by_its_first_letters(vendor, caplog):
+    from proximo.core.doors import mcp as door
+    door.build_server()
+    caplog.set_level(logging.INFO)
+    for name in ("mcpfoo", "httpxyz", "a2add", "uvicorn.accessory"):
+        logging.getLogger(name).info("mine %s", "wrenmark")
+    assert caplog.text.count("mine wrenmark") == 4, caplog.text
+    logging.getLogger("mcp").info("held %s", "kitemark")
+    logging.getLogger("uvicorn.access.sub").info("held %s", "kitemark")
+    assert "kitemark" not in caplog.text and caplog.text.count("held (withheld)") == 2, caplog.text
+
+
+def test_a_held_template_its_values_no_longer_fit_prints_its_words_with_no_doubled_percent(vendor):
+    from proximo.core.doors import mcp as door
+    door.build_server()
+    log = logging.getLogger("mcp.some")
+    made = log.makeRecord(log.name, logging.INFO, __file__, 1, "got %(a)s then %d%%", ({"a": "kitemark"},), None)
+    said = made.getMessage()
+    assert "kitemark" not in said and "%%" not in said.replace("%d%%", ""), said
+    assert said == "got %(a)s then %d%%", said
+    try:
+        raise ValueError("kitemark")
+    except ValueError as e:
+        again = log.makeRecord(log.name, logging.INFO, __file__, 1, "got %(a)s", ({"a": "kitemark"},),
+                               (type(e), e, e.__traceback__))
+    said = again.getMessage()
+    assert said.startswith("got %(a)s (ValueError at ") and "kitemark" not in said, said
+
+
+def test_a_network_door_answers_an_upgrade_with_no_advice_to_install_a_websocket_library(monkeypatch):
+    """uvicorn, told `ws="none"`, still logs `No supported WebSocket library detected. Please use pip install`: advice
+    that changes nothing here, since no door serves a WebSocket. The line says so instead."""
+    import uvicorn
+
+    from proximo.core.doors import guard
+
+    def run(app, **kw):
+        log = logging.getLogger("uvicorn.error")
+        log.warning("Unsupported upgrade request.")
+        log.warning("No supported WebSocket library detected. Please use \"pip install 'uvicorn[standard]'\", or "
+                    "install 'websockets' or 'wsproto' manually.")
+
+    lines: list[str] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            lines.append(record.getMessage())
+
+    handler = Keep()
+    logging.getLogger("uvicorn.error").addHandler(handler)
+    try:
+        monkeypatch.setattr(uvicorn, "run", run)
+        before = logging.getLogger("uvicorn.error").filters[:]
+        guard.serve(object(), host="127.0.0.1", port=0)
+        assert logging.getLogger("uvicorn.error").filters == before          # put back
+    finally:
+        logging.getLogger("uvicorn.error").removeHandler(handler)
+    text = "\n".join(lines)
+    assert "pip install" not in text and "uvicorn[standard]" not in text, text
+    assert "Unsupported upgrade request." in text and "no WebSocket" in text, text

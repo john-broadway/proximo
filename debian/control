@@ -8,24 +8,24 @@ Build-Depends: debhelper-compat (= 13),
                python3-venv,
                pybuild-plugin-pyproject,
                python3-hatchling
-Standards-Version: 4.6.2
+Standards-Version: 4.7.2
 Homepage: https://github.com/john-broadway/proximo
 Rules-Requires-Root: no
 
 Package: proximo
 Architecture: any
-Depends: python3 (>= 3.12),
+Depends: ${proximo:Python},
          ${shlibs:Depends},
          ${misc:Depends},
          openssh-client
-Description: The governed client for Proxmox
+Description: Governed client for Proxmox
  Proximo is the governed client for Proxmox (PVE, PBS, PMG, PDM): one hand
  that plans, keeps the receipts and can put things back, with MCP, A2A, REST
  and a shell door. Least-privilege by default; every action audited.
  .
  Self-contained: ships its own virtualenv under /opt/venvs/proximo (built
- with dh-virtualenv) carrying the mcp and httpx runtime dependencies, which
- are not packaged in Debian. /usr/bin/proximo symlinks to the bundled
- console script; the A2A extra (a2a-sdk, uvicorn, starlette, cryptography)
- is NOT bundled -- it stays an opt-in pip install for anyone who wants the
- optional A2A face. See debian/README.Debian.
+ with dh-virtualenv from the project's hash-pinned lockfile) carrying the mcp
+ 2.x and httpx runtime dependencies, which are not packaged in Debian.
+ /usr/bin/proximo symlinks to the bundled console script. The A2A door's
+ own library (a2a-sdk) is NOT bundled: it stays an opt-in pip install for
+ anyone who wants that face. See debian/README.Debian.

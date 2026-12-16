@@ -399,26 +399,43 @@ def test_a_vendors_no_is_still_4(armed_plane, monkeypatch, capsys):
     assert capsys.readouterr().err.startswith("vendor: HTTP 403")
 
 
-@pytest.mark.parametrize(("raised", "word", "says"), [
-    (__import__("subprocess").TimeoutExpired("ssh", 60), "refused: no answer from pve within", "may still be running"),
-    (BrokenPipeError(32, "broken pipe"), "refused: the ssh session to pve failed after it started", "may have run"),
-    (FileNotFoundError(2, "no ssh"), "refused: ssh to pve could not be started", "nothing ran"),
-])
-def test_a_lane_command_whose_ssh_failed_is_2_and_its_words_say_whether_it_may_have_run(armed_plane, monkeypatch,
-                                                                                      capsys, raised, word, says):
+def _lane_door(armed_plane, monkeypatch, run):
     _door(armed_plane, monkeypatch)
     monkeypatch.setenv(shell.TARGET_ENV, "pve")
     monkeypatch.setenv("PROXIMO_ENABLE_EXEC", "1")
     monkeypatch.setenv("PROXIMO_CT_ALLOWLIST", "101")
+    monkeypatch.setattr(shell, "_run", run)
 
+
+def _raising(raised):
     def run(argv, timeout=None):
         raise raised
-    monkeypatch.setattr(shell, "_run", run)
+    return run
+
+
+@pytest.mark.parametrize("run", [
+    _raising(__import__("subprocess").TimeoutExpired("ssh", 60)),
+    _raising(BrokenPipeError(32, "broken pipe")),
+    lambda argv, timeout=None: (255, "", "ssh: connect to host x port 22: No route to host\n"),   # no marker back
+], ids=["timeout", "after-start", "no-marker"])
+def test_a_lane_command_that_may_have_run_is_6_like_the_api_path(armed_plane, monkeypatch, capsys, run):
+    """Whether it ran is not known: the exit says so (6, `ran_unknown`, `ran` null), as a mutation sent over the API
+    with no status back does, and the sentence is the not-known one, never "refused:"."""
+    _lane_door(armed_plane, monkeypatch, run)
     psql = ["pve", "POST", "/nodes/pve1/lxc/101/psql", "sql=select 1"]
     for call in (["pve", "POST", CT_EXEC, 'command=["id"]'], psql):
-        assert cli.main([*call, "--confirm"]) == 2
-        err = capsys.readouterr().err
-        assert err.startswith(word) and says in err
+        assert cli.main([*call, "--confirm"]) == 6
+        said = capsys.readouterr()
+        assert "not known whether the vendor took the call" in said.err and not said.err.startswith("refused:"), said
+        facts = json.loads(said.out)
+        assert facts["code"] == "ran_unknown" and facts["ran"] is None, said
+
+
+def test_a_lane_command_that_never_started_is_2_and_says_nothing_ran(armed_plane, monkeypatch, capsys):
+    _lane_door(armed_plane, monkeypatch, _raising(FileNotFoundError(2, "no ssh")))
+    assert cli.main(["pve", "POST", CT_EXEC, 'command=["id"]', "--confirm"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("refused: ssh to pve could not be started") and "nothing ran" in err
 
 
 @pytest.mark.parametrize("exc", [RecursionError("maximum recursion depth exceeded"),

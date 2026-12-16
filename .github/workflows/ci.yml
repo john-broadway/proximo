@@ -40,12 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
-        # The dual-major port (A13): every push proves the suite on BOTH supported mcp majors.
-        # INVERTED IN 0.44.0, when the lock moved to 2.x: leg 2 now runs the lock's own
-        # hash-pinned 2.x, and leg 1 overrides DOWN to 1.x to keep the published floor
-        # (`mcp>=1.24,<3`) honest. The override is always whichever major the lock is NOT.
-        mcp-major: ["1", "2"]
+        python-version: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -55,35 +50,37 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements/dev.txt -r requirements/build.txt
           python -m pip install --no-deps --no-build-isolation -e .
-      - name: Pin the mcp major under test (1.x compat leg; the lock itself is 2.x since 0.44.0)
-        if: matrix.mcp-major == '1'
-        # Deliberate exception to this job's --require-hashes guarantee: the 1.x SDK and its
-        # transitive deps are no longer in the lock, so this leg installs them unpinned. Scope:
-        # test-only; nothing this step installs reaches a shipped artifact (container/SBOM
-        # install from the hash-pinned exports). This leg is the ONLY thing keeping the
-        # published `mcp>=1.24,<3` floor honest now that our own artifacts are 2.x — if it is
-        # ever dropped, drop the 1.x claim from pyproject in the same commit.
-        run: python -m pip install "mcp>=1.24,<2"
-      - name: Assert the installed mcp major matches this leg (never trust the resolver)
-        run: |
-          python - <<'EOF'
-          import importlib.metadata as m
-          v = m.version("mcp")
-          want = "${{ matrix.mcp-major }}"
-          assert v.split(".")[0] == want, f"leg wants mcp {want}.x, resolved {v}"
-          print(f"mcp {v} matches leg {want}")
-          EOF
       - name: Lint
         run: ruff check .
-      - name: Type check (pyright over src, on the lock's mcp major)
+      - name: Type check (pyright over src)
         # The README says "pyright clean" and only the internal runner and the release gate
-        # checked it; a reader of this repository could not. The 2.x leg is the lock's own major,
-        # the one mcpcompat's TYPE_CHECKING branch names. pyright is in requirements/dev.txt and
+        # checked it; a reader of this repository could not. pyright is in requirements/dev.txt and
         # fetches its node runtime on first use: a red here that names a download is the runner.
-        if: matrix.mcp-major == '2'
         run: pyright
       - name: Test
         run: pytest -q -ra
+
+  # The Debian package is a product (Proxmox is Debian), so it is built, linted, installed,
+  # smoke-tested and purged on EVERY run, in a clean Debian 13 container: the one place its
+  # whole life can be walked without touching anyone's machine. Until 2026-12 nothing built it
+  # and the package lapsed unseen from 0.16 to 0.58. The work is
+  # scripts/deb_check.sh, shared with release-pypi.yml so the two cannot drift.
+  deb:
+    runs-on: ubuntu-latest
+    # debian:13, pinned by digest: the manifest list the registry answered for tag 13 on
+    # 2026-12-15 (read from registry-1.docker.io, not typed). Move it on purpose, with a rebuild.
+    container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    steps:
+      - name: Git, so checkout takes a real clone
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build, lintian, install, smoke test, purge
+        run: bash scripts/deb_check.sh "$GITHUB_WORKSPACE/deb-out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb
+          path: deb-out/*.deb
+          if-no-files-found: error
 
   version-consistency:
     runs-on: ubuntu-latest
@@ -91,7 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Check version consistency (pyproject == __init__ == CHANGELOG == server.json)
         run: python scripts/version_tools.py check   # stdlib only, no install needed
 
@@ -159,7 +156,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Stage the bite-check pin (the CVE this gate once missed)
         run: printf 'cryptography==49.0.0\n' > "$RUNNER_TEMP/bite-check.txt"
       - name: Bite check — pip-audit must red on a known-vulnerable pin
@@ -250,7 +247,7 @@ jobs:
           fetch-depth: 0   # all branches + tags — standing refs are the audit surface
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Every public ref is an ancestor of main, or tiny and clean
         run: |
           set -euo pipefail

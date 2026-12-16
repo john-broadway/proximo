@@ -259,3 +259,26 @@ def test_a_stale_control_count_is_read_however_it_is_spelled(stale):
 ])
 def test_a_true_or_countless_mention_is_not_a_finding(true):
     assert copy_ripple_check.check_control_counts({"x": true}, 12) == [], true
+
+
+# --- the address count is read from the generated inventory, never typed -----------------------------------------
+
+ARENA = "Of the 1804 rows, 1799 are addresses the vendor publishes and 5 are the shell lane's own.\n"
+
+
+def test_the_readme_address_count_is_the_inventorys_not_a_typed_number():
+    ok = "Six tools over 1,799 published addresses and 5 shell-lane rows."
+    assert copy_ripple_check.check_address_counts(ok, ARENA) == []
+    stale = copy_ripple_check.check_address_counts("Six tools over 1,804 published addresses.", ARENA)
+    assert any("1,804" in p and "1799" in p for p in stale), stale
+    assert any("shell-lane rows" in p for p in copy_ripple_check.check_address_counts(
+        "1,799 published addresses.", ARENA))                                  # the claim is made whole or not at all
+    assert any("shell-lane rows" in p for p in copy_ripple_check.check_address_counts(
+        "1,799 published addresses and 4 shell-lane rows.", ARENA))
+    assert copy_ripple_check.check_address_counts("no claim here", ARENA) != []     # silence is not a pass
+
+
+def test_the_inventory_states_how_its_rows_split():
+    import arena
+    text = arena.render()
+    assert copy_ripple_check.address_split(text) is not None, text[:600]

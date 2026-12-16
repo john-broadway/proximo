@@ -165,7 +165,7 @@ def test_a_keyed_log_with_no_key_is_broken_not_ok(tmp_path):
 
 
 def test_a_u2028_in_a_target_is_one_row(tmp_path):
-    path, keyfile, led = _keyed_log(tmp_path, n=2, target="pve:PUT /a b/{i}")
+    path, keyfile, led = _keyed_log(tmp_path, n=2, target="pve:PUT /a\u2028b/{i}")
     r = _run(tmp_path, str(path), "--key", str(keyfile))
     assert r.returncode == 0 and r.stdout == f"ok 2 {led.head()}\n", r.stdout + r.stderr
 

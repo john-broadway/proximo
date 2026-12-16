@@ -64,7 +64,7 @@ class FilteredStdout:
         # take what is there and stop. It is joined before the door goes on, so a frame the SDK finished writing is
         # handed on whole, as long as the client reads (SIGTERM bounds this wait: see the module's docstring).
         try:
-            if not sys.stdout.closed:              # mcp 1.x closes sys.stdout as its transport ends
+            if not sys.stdout.closed:              # the SDK may close sys.stdout as its transport ends
                 sys.stdout.flush()
         finally:
             os.dup2(self._real, self._fd)

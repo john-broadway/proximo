@@ -14,6 +14,8 @@ The rules, mechanically:
     tools") are exempt by their context markers.
   - Every "N trust controls" claim (README, and each satellite, HTML tiles included)
     equals the rows of SECURITY.md's control table.
+  - Every "N published addresses" claim in the README is the vendor-published count in docs/arena.md (the generated
+    inventory), and the README names the shell-lane rows beside it.
   - The tagline phrase "governed client for Proxmox" survives on every metadata surface
     (pyproject / server.json / lhm.plugin.json descriptions).
 
@@ -305,6 +307,39 @@ def _canonical_tool_count(root: Path) -> int | None:
     return len(tools) if isinstance(tools, list) else None
 
 
+_SPLIT_RE = re.compile(
+    r"Of the (\d+) rows, (\d+) are addresses the vendor publishes and (\d+) are the shell lane's own")
+_ADDRESSES_RE = re.compile(r"([\d,]+) published addresses")
+_SHELL_ROWS_RE = re.compile(r"([\d,]+) shell-lane rows")
+
+
+def address_split(arena: str) -> tuple[int, int] | None:
+    """(addresses the vendor publishes, shell-lane rows), from the generated inventory (docs/arena.md)."""
+    m = _SPLIT_RE.search(arena)
+    return (int(m.group(2)), int(m.group(3))) if m else None
+
+
+def check_address_counts(readme: str, arena: str) -> list[str]:
+    """The README's address count is the inventory's, not a typed number: every "N published addresses" is the
+    vendor's published addresses, and the README also says how many shell-lane rows ride beside them."""
+    split = address_split(arena)
+    if split is None:
+        return ["docs/arena.md does not say how its rows split (`Of the N rows, ...`): regenerate it."]
+    published, shell = split
+    problems: list[str] = []
+    claims = _ADDRESSES_RE.findall(readme)
+    if not claims:
+        problems.append("README makes no `N published addresses` claim; it is gated against docs/arena.md.")
+    problems += [f"README claims {c} published addresses but docs/arena.md says {published}."
+                 for c in claims if int(c.replace(",", "")) != published]
+    rows = _SHELL_ROWS_RE.findall(readme)
+    if not rows:
+        problems.append(f"README counts published addresses but not the {shell} shell-lane rows beside them.")
+    problems += [f"README claims {c} shell-lane rows but docs/arena.md says {shell}."
+                 for c in rows if int(c.replace(",", "")) != shell]
+    return problems
+
+
 def check_repo(root: Path) -> list[str]:
     current = version_tools.read_pyproject_version(root)
     readme = (root / "README.md").read_text(encoding="utf-8")
@@ -351,6 +386,9 @@ def check_repo(root: Path) -> list[str]:
         problems.append("SECURITY.md has no control table (`| Control | Defends against |`) — "
                         "every trust-controls claim counts its rows.")
     problems += check_control_counts({"README.md": readme}, canonical_control_count(security))
+    arena = root / "docs" / "arena.md"
+    if arena.exists():
+        problems += check_address_counts(readme, arena.read_text(encoding="utf-8"))
     return problems
 
 

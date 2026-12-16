@@ -6,9 +6,7 @@ build's first acceptance line). The goldens under `tests/data/words_unset_*.json
 that tree, so the comparison is made by the code that made the capture. Proximo's own version is
 replaced by a fixed word in each (it moves at every release and is not what this checks).
 
-The MCP golden is the mcp 2.x wire (the file's name says so). On mcp 1.x the same test holds the
-three facts the golden exists for and says which it checked: no instructions, the five prompts,
-the six tools.
+The MCP golden is the mcp 2.x wire (the file's name says so).
 """
 from __future__ import annotations
 
@@ -27,11 +25,11 @@ from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
 from proximo import __version__  # noqa: E402
-from proximo.core.doors.mcpcompat import MCP_MAJOR  # noqa: E402
-from proximo.core.engine import principal  # noqa: E402
+from proximo.core.engine import instructions, principal  # noqa: E402
 
 BASE = "http://localhost"
 TOKEN = "t0k"  # noqa: S105 -- a test bearer
+BEARER = {"Authorization": f"Bearer {TOKEN}"}
 BEARER = {"Authorization": f"Bearer {TOKEN}"}
 DATA = Path(__file__).parent / "data"
 FIVE = ["diagnose_cluster", "provision_container", "review_receipts", "safe_backup", "safe_migration"]
@@ -75,7 +73,8 @@ def openapi_surface() -> Any:
     from starlette.testclient import TestClient
 
     from proximo.core.doors import http
-    return _unversioned(TestClient(http.build_app(token=TOKEN), base_url=BASE).get("/openapi.json").json())
+    client = TestClient(http.build_app(token=TOKEN), base_url=BASE)
+    return _unversioned(client.get("/openapi.json", headers=BEARER).json())
 
 
 def card_surface() -> Any:
@@ -105,12 +104,6 @@ def _golden(name: str) -> Any:
 
 async def test_with_no_words_set_the_mcp_wire_is_the_one_before_the_words(env):
     got = await mcp_surface()
-    if MCP_MAJOR != 2:
-        # The golden is the 2.x wire. On 1.x: the three facts it exists for, checked by name.
-        assert "instructions" not in got["initialize"]
-        assert [p["name"] for p in got["prompts"]] == FIVE
-        assert [t["name"] for t in got["tools"]] == SIX
-        return
     assert got == _golden("words_unset_mcp2.json")
 
 
@@ -140,7 +133,7 @@ def rules(env, monkeypatch):
 async def test_mcp_http_with_a_bearer_carries_the_instructions(rules):
     from proximo.core.doors import mcphttp
     got = await mcp_session(mcphttp.build_app(token=TOKEN))
-    assert got["initialize"]["instructions"] == RULES
+    assert got["initialize"]["instructions"] == instructions.served(RULES)
 
 
 async def test_mcp_http_with_no_bearer_carries_none_and_says_why_once(rules, capsys):
@@ -150,7 +143,7 @@ async def test_mcp_http_with_no_bearer_carries_none_and_says_why_once(rules, cap
     assert err.count("this door has no bearer token, so the operator's words are not served on it") == 1
     assert str(rules) not in err
     got = await mcp_session(app, headers=None)
-    assert "instructions" not in got["initialize"]
+    assert got["initialize"]["instructions"] == instructions.NOTE   # the door's own sentence only
     assert [p["name"] for p in got["prompts"]] == FIVE     # the door itself is whole
 
 
@@ -158,15 +151,15 @@ def test_a_bare_build_server_reads_no_environment(rules):
     """The words come down from the door's one read; a caller that hands none gets none, whatever is set."""
     from proximo.core.doors import mcp as door
     from proximo.core.engine import words
-    assert door.build_server().instructions is None
-    assert door.build_server(words=words.Words(RULES, (), ())).instructions == RULES
+    assert door.build_server().instructions == instructions.NOTE
+    assert door.build_server(words=words.Words(RULES, (), ())).instructions == instructions.served(RULES)
 
 
 def test_the_dispatch_hands_the_doors_words_to_the_one_server(rules):
     from proximo.core.doors.dispatch import Core
     from proximo.core.engine import words
-    assert Core().instance.instructions is None
-    assert Core(words.Words(RULES, (), ())).instance.instructions == RULES
+    assert Core().instance.instructions == instructions.NOTE
+    assert Core(words.Words(RULES, (), ())).instance.instructions == instructions.served(RULES)
 
 
 @pytest.mark.parametrize("token", [TOKEN, None])
@@ -214,10 +207,9 @@ async def test_mcp_http_with_a_bearer_lists_the_sound_runbook_beside_the_five(bo
     [mine] = [p for p in got["prompts"] if p["name"] == "drain_node"]
     assert mine["description"] == "Operator runbook (not Proximo's)." and not mine.get("arguments")
     assert [t["name"] for t in got["tools"]] == SIX
-    if MCP_MAJOR == 2:
-        golden = _golden("words_unset_mcp2.json")
-        assert [p for p in got["prompts"] if p["name"] != "drain_node"] == golden["prompts"]   # the five: unmoved
-        assert got["tools"] == golden["tools"]
+    golden = _golden("words_unset_mcp2.json")
+    assert [p for p in got["prompts"] if p["name"] != "drain_node"] == golden["prompts"]   # the five: unmoved
+    assert got["tools"] == golden["tools"]
 
 
 async def test_mcp_http_with_no_bearer_lists_only_the_five(books, capsys):
@@ -370,10 +362,14 @@ def test_the_open_document_is_the_same_bytes_whatever_is_set(rules, books, token
     from starlette.testclient import TestClient
 
     from proximo.core.doors import http
-    with_words = TestClient(http.build_app(token=token), base_url=BASE).get("/openapi.json").content
+    head = {"Authorization": f"Bearer {token}"} if token else {}      # behind the bearer when one is set
+
+    def fetch() -> bytes:
+        return TestClient(http.build_app(token=token), base_url=BASE).get("/openapi.json", headers=head).content
+    with_words = fetch()
     for name in ("PROXIMO_INSTRUCTIONS", "PROXIMO_RUNBOOKS_DIR"):
         os.environ.pop(name)
-    assert TestClient(http.build_app(token=token), base_url=BASE).get("/openapi.json").content == with_words
+    assert fetch() == with_words
     assert b"runbook" not in with_words and b"/instructions" not in with_words
 
 

@@ -97,6 +97,13 @@ _TOKEN = re.compile(
     r"|AKIA[0-9A-Z]{16})\b"
 )
 
+# Characters a reader cannot see and a reviewer cannot read past: the bidi controls that reorder what is shown
+# (U+202A-U+202E, U+2066-U+2069, U+061C, U+200E/F), the zero-width and joiner marks (U+200B-U+200D, U+2060-U+2064),
+# the soft hyphen, the Mongolian vowel separator, the byte-order mark and the tag characters. Written as
+# escapes so this file holds none of them. A BOM is allowed ONLY as the first character of a file.
+_HIDDEN = re.compile("[\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u061c\u00ad\u180e\ufeff"
+                     "\U000e0000-\U000e007f]")
+
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("rfc1918-ip", _RFC1918),
     ("internal-host", _INTERNAL_HOST),
@@ -289,7 +296,17 @@ def scan_text(
                 Finding(path, 0, f"{f.kind} (in recorded terminal output)", f.match)
                 for f in scan_text(path + "::visible", visible, extra_patterns, marker_skips)
             ]
+    if not path.endswith("::bytes"):
+        # `splitlines` ends a line at U+2028/2029, so a line separator would never be seen inside a line below.
+        findings += [Finding(path, text.count("\n", 0, m.start()) + 1, "hidden-character", f"U+{ord(m.group(0)):04X}")
+                     for m in re.finditer("[\u2028\u2029]", text)]
     for lineno, line in enumerate(text.splitlines(), start=1):
+        if not path.endswith("::bytes"):          # a binary's decoded bytes are not text a reader sees
+            # BEFORE the allow-marker, and never covered by it: a marker beside a hidden character hides nothing.
+            for m in _HIDDEN.finditer(line):
+                if m.group(0) == "\ufeff" and lineno == 1 and m.start() == 0:
+                    continue                       # a byte-order mark where a BOM belongs
+                findings.append(Finding(path, lineno, "hidden-character", f"U+{ord(m.group(0)):04X}"))
         if honour_marker and ALLOW_MARKER in line:
             if marker_skips is not None:
                 marker_skips.append((path, lineno))

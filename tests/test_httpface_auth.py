@@ -4,7 +4,8 @@ The HTTP face is a network control plane over Proxmox, exactly like the A2A face
 must obey the same fail-closed rules:
   - building a PUBLIC-bound app WITHOUT an auth token is REFUSED (not merely warned)
   - when a token is set: every /skills operation requires a correct Bearer token; discovery
-    (/openapi.json) and liveness (/healthz) stay open, like the A2A agent card
+    liveness (/healthz) stays open, like the A2A agent card; the document (/openapi.json)
+    lists every path, so it is behind the bearer
   - localhost-default with no token still works for loopback Hosts (dev ergonomics preserved)
   - the Host guard is installed in ALL modes — non-loopback Hosts are rejected even tokenless
 """
@@ -41,10 +42,14 @@ def test_localhost_without_token_is_allowed(build_app):
 # --- bearer auth ----------------------------------------------------------------------------
 
 
-def test_discovery_and_health_stay_open_with_token_set(build_app):
+def test_health_stays_open_and_the_document_is_behind_the_bearer_with_token_set(build_app):
     client = TestClient(build_app(token="s3cret"), base_url=LOCAL)
     assert client.get("/healthz").status_code == 200
-    r = client.get("/openapi.json")
+    # The document lists every path: no or a bad bearer is the same 401 as any other path.
+    nobody, wrong = client.get("/openapi.json"), client.get("/openapi.json", headers={"Authorization": "Bearer no"})
+    assert (nobody.status_code, wrong.status_code) == (401, 401)
+    assert nobody.json() == client.get("/not-a-path").json()
+    r = client.get("/openapi.json", headers={"Authorization": "Bearer s3cret"})
     assert r.status_code == 200
     # And the doc DECLARES the bearer scheme, so clients learn how to authenticate.
     assert r.json()["security"] == [{"bearerAuth": []}]

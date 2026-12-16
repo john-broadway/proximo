@@ -94,9 +94,7 @@ REFUSED = "holds NaN or an infinity, a number JSON cannot write"
 def test_nan_or_an_infinity_in_an_argument_is_refused_alike_on_every_door(vendor, which, token):
     """Python's JSON reader takes the bare tokens NaN and Infinity, and reads 1e400 as an infinity; none is a JSON
     number. Every door that reads a JSON request refuses such an argument with one sentence, before anything is
-    planned or sent. (The shell sends every k=v value as text, so it never holds one. The MCP library of major 1
-    turns such a number into null before Proximo sees the call, so there the plan shows null: the library's
-    change, stated in known-issues.md.)"""
+    planned or sent. (The shell sends every k=v value as text, so it never holds one.)"""
     args = {"plane": "pve", "method": "PUT", "path": thc.CONFIG, "args": {"memory": 1}}
     body = json.dumps(args).replace('"memory": 1', f'"memory": {token}')
     if which == "rest":
@@ -106,13 +104,8 @@ def test_nan_or_an_infinity_in_an_argument_is_refused_alike_on_every_door(vendor
         said = json.loads(text)["error"]
         assert status != 200
     elif which == "mcp-http":
-        from proximo.core.doors import mcpcompat
         r = asyncio.run(lib._mcp_post(lib.MODES["json"], "proximo_plan", json.loads(body)))
         result = json.loads(r.text)["result"]
-        if mcpcompat.MCP_MAJOR == 1:
-            assert json.loads(result["content"][0]["text"])["arguments"] == {"memory": None}, r.text[:300]
-            assert vendor.sent == []
-            return
         assert result.get("isError") is True, r.text[:300]
         said = result["content"][0]["text"]
     else:

@@ -2,10 +2,9 @@
 
 Earned 2026-07-30, the hard way. `pyproject.toml` declared `mcp>=1.2.0` with no upper bound.
 The MCP SDK published 2.0.0 on 2026-07-28, which removed `mcp.server.fastmcp` — the module
-`proximo.server` imported at the time (the A13 dual-major port later moved that import behind
-the `_mcpcompat` seam). From that moment every fresh `pip install
-proximo-proxmox` (any version) resolved mcp 2.0.0 and could not import the package at all.
-`uvx proximo-proxmox`, the zero-install path the README leads with, was broken too.
+`proximo.server` imported at the time (that import now sits behind the `mcpcompat` seam). From
+that moment every fresh `pip install proximo-proxmox` (any version) resolved mcp 2.0.0 and could
+not import the package at all. `uvx proximo-proxmox`, the zero-install path the README leads with, was broken too.
 
 Nothing in this repo could see it: `uv.lock` and the hash-pinned `requirements/*.txt` hold mcp
 at a 1.x, so CI, the container and every local run were fine. Those pins deliberately do NOT
@@ -51,7 +50,7 @@ def test_every_runtime_requirement_bounds_its_major():
     assert not unbounded, (
         "these requirements leave the next major version open, so a breaking release by an "
         "upstream project silently breaks every new install off PyPI — bound the major "
-        "(e.g. 'mcp>=1.2.0,<2'):\n  " + "\n  ".join(unbounded)
+        "(e.g. 'mcp>=2.3.0,<3'):\n  " + "\n  ".join(unbounded)
     )
 
 
@@ -91,20 +90,21 @@ def test_the_cryptography_floor_excludes_the_bleichenbacher_range():
     )
 
 
-# The mcp majors this build actually RUNS, proven by the full suite on each (the CI matrix
-# re-proves both on every push). A new major joins this set only when its port lands — never
-# because the resolver found it. Twin of _mcpcompat's own closed-set assertion.
-SUPPORTED_MAJORS = {"mcp": {1, 2}}
+# The one mcp major this build runs: 2.x only (the owner's latest-only rule), proven by the full
+# suite on the locked release. A new major joins this set only when its port lands, never
+# because the resolver found it.
+SUPPORTED_MAJORS = {"mcp": {2}}
+# The floor is the release the lock pins and the suite runs on; no lower 2.x was measured.
+MCP_FLOOR = "2.3.0"
 
 
 def test_the_mcp_bounds_admit_exactly_the_supported_majors():
-    """Replaces the `<2`-era guard, and NOT with a substring: pacioli's twin of the old check
-    (`"<2" in req`) was proven to pass `<2.5` — which resolves mcp 2.0.0 — because a substring
-    answers an easier question than "what does this range admit". `packaging` evaluates the
-    real specifier. Three properties, each with teeth: every supported major is admitted, the
-    floor stays at the MEASURED 1.24 (1.2.0 could not import; 1.22-1.23 could not run the
-    suite — see pyproject's dependency comment), and the unproven next major is excluded
-    including its prereleases (the exact unbounded shape of the 2026-07-30 outage)."""
+    """Not a substring check: pacioli's twin of the old check (`"<2" in req`) was proven to
+    pass `<2.5`, which resolves mcp 2.0.0, because a substring answers an easier question than
+    "what does this range admit". `packaging` evaluates the real specifier. Three properties,
+    each with teeth: the supported major is admitted, the floor stays at the locked release
+    (nothing below it, and 1.x least of all), and the unproven next major is excluded including
+    its prereleases (the exact unbounded shape of the 2026-07-30 outage)."""
     from packaging.requirements import Requirement
 
     mcp_reqs = [Requirement(r) for where, r in _requirements() if where == "dependencies"
@@ -116,15 +116,13 @@ def test_the_mcp_bounds_admit_exactly_the_supported_majors():
         assert spec.contains(f"{major}.99.0"), (
             f"mcp major {major} is suite-proven supported but the declared range {spec} "
             f"excludes it")
-    assert spec.contains("1.24"), (
-        f"the range {spec} excludes the measured floor 1.24 itself — a silently RAISED floor "
-        "is a compat break for adopters on the proven releases (the first review caught this "
-        "assertion missing: without it, '>=1.28,<3' passed every bounds test)")
-    assert not spec.contains("1.23.0"), (
-        f"the range {spec} admits releases below the measured floor 1.24 — 1.21.1-1.23 import "
-        "but cannot run the suite (no streamable_http_client), and 1.21.0 and below cannot "
-        "import proximo (probed: a fastmcp union-annotation registration crash through 1.21.0; "
-        "ToolAnnotations itself absent through 1.6)")
+    assert spec.contains(MCP_FLOOR), (
+        f"the range {spec} excludes the floor {MCP_FLOOR} itself, the release the lock pins "
+        "and the suite runs on")
+    assert not spec.contains("2.2.9"), (
+        f"the range {spec} admits releases below the floor {MCP_FLOOR}, which no suite ran on")
+    assert not spec.contains("1.99.0"), (
+        f"the range {spec} admits mcp 1.x, which Proximo no longer supports")
     next_major = max(SUPPORTED_MAJORS["mcp"]) + 1
     assert not spec.contains(f"{next_major}.0.0"), (
         f"the unproven mcp {next_major}.x is admitted by {spec} — the 2026-07-30 outage shape")

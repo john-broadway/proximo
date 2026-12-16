@@ -124,10 +124,9 @@ def test_the_mcp_sse_answer_parses_in_the_sdks_own_client(vendor):
     """A real SSE client (the MCP SDK's) reads the filtered stream: the text block and the structured copy."""
     async def call(session):
         return await session.call_tool("proximo_read", {"plane": "pve", "path": STATUS})
-    from proximo.core.doors import mcpcompat
     result = asyncio.run(seam._http_session(call))
-    structured = getattr(result, "structured_content" if mcpcompat.MCP_MAJOR == 2 else "structuredContent")
-    assert structured["data"] == thc._vendor_answer()                  # each major's own name for the copy
+    structured = result.structured_content
+    assert structured["data"] == thc._vendor_answer()
     (text,) = [b.text for b in result.content if getattr(b, "text", None) is not None]
     assert json.loads(text)["data"] == thc._vendor_answer() and thc._no_raw(text)
 
@@ -197,7 +196,7 @@ def test_a_non_json_answer_of_the_door_passes_as_it_was():
 
     async def get() -> httpx.Response:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=seam.BASE) as hx:
-            return await hx.get("/no-such-route")
+            return await hx.get("/no-such-route", headers=seam.BEARER)    # past the bearer, the app's own 404
     r = asyncio.run(get())
     assert (r.status_code, r.headers["content-type"], r.content) == (404, "text/plain; charset=utf-8", b"Not Found")
     assert r.headers["content-length"] == "9"

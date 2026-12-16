@@ -26,14 +26,14 @@ permissions:
 jobs:
   # Don't publish a wheel whose suite is red. release.yml gates the GHCR image on its own `test`
   # job, but nothing gated the PyPI path — publish-pypi needed only `build`, so a green-build /
-  # red-test commit could be published on one approval click. Mirrors ci.yml's `test` on 3.12.
+  # red-test commit could be published on one approval click. Mirrors ci.yml's `test` on 3.13.
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Install (hash-pinned lockfiles; the project itself --no-deps)
         run: |
           python -m pip install --require-hashes -r requirements/dev.txt -r requirements/build.txt
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Verify tag == version == CHANGELOG top heading (real releases only)
         if: github.event_name == 'release'
@@ -117,6 +117,56 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" \
             "proximo-proxmox-${GITHUB_REF_NAME#v}.intoto.jsonl" --clobber
 
+  # The Debian package is attached to every release (Proxmox is Debian). Built and walked by
+  # the same script CI runs, in a clean Debian 13 container; attach-deb below attaches it.
+  deb:
+    runs-on: ubuntu-latest
+    # debian:13, pinned by digest: the manifest list the registry answered for tag 13 on
+    # 2026-12-15 (read from registry-1.docker.io, not typed). Move it on purpose, with a rebuild.
+    container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    steps:
+      - name: Git, so checkout takes a real clone
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build, lintian, install, smoke test, purge
+        run: bash scripts/deb_check.sh "$GITHUB_WORKSPACE/deb-out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb
+          path: deb-out/*.deb
+          if-no-files-found: error
+
+  # Real releases only: sign the .deb's provenance and attach both to the GitHub release.
+  attach-deb:
+    # Only after the release itself went through: tag == version == CHANGELOG (build), the
+    # suite (test), the .deb walked (deb), and the wheel published (publish-pypi).
+    needs: [deb, test, build, publish-pypi]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # gh release upload of the .deb and its provenance
+      id-token: write      # OIDC, keyless (sigstore) signing
+      attestations: write  # record the build-provenance attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deb
+          path: deb-out/
+      - name: Attest build provenance for the .deb
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: deb-out/*.deb
+      - name: Attach the .deb and its provenance to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" "proximo-deb-${GITHUB_REF_NAME#v}.intoto.jsonl"
+          gh release upload "$GITHUB_REF_NAME" deb-out/*.deb \
+            "proximo-deb-${GITHUB_REF_NAME#v}.intoto.jsonl" --clobber
+
   publish-testpypi:
     needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
@@ -134,7 +184,7 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   publish-pypi:
-    needs: [build, test]   # test gate: no publish over a red suite (F2)
+    needs: [build, test, deb]   # no publish over a red suite (F2) or a red .deb: PyPI takes a version once
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi')
     runs-on: ubuntu-latest
     environment: pypi    # required-reviewer rule pauses here for John's approval
@@ -153,11 +203,10 @@ jobs:
   # workflow_dispatch has no tag to install. No permissions needed (installs from PyPI, writes
   # only a temp script); the version assertion also proves it's the TAGGED wheel, not a stale
   # cache hit. Runs on every path that publishes to real PyPI (release, dispatch-to-pypi) and
-  # on verify-only dispatch. Since the 0.33.0 dual-major port the matrix drives the same cold-start once per
-  # mcp major: the client venv is PINNED per leg and the resolved major asserted, because an
-  # unpinned install silently follows whatever PyPI resolves that day (the v0.33.0 run resolved
-  # mcp 2.0.0 and this job's 1.x-spelled `serverInfo` read broke on the client side while the
-  # published server answered fine).
+  # on verify-only dispatch. The client venv is PINNED to mcp 2.x and the resolved major asserted,
+  # because an unpinned install silently follows whatever PyPI resolves that day (the v0.33.0 run
+  # resolved mcp 2.0.0 and this job's 1.x-spelled `serverInfo` read broke on the client side while
+  # the published server answered fine).
   verify-pypi:
     needs: publish-pypi
     # Three ways in: a real release (only after its publish succeeded), a dispatch-to-pypi
@@ -175,13 +224,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read   # checkout below — the cold-start verifier is scripts/pypi_smoke.py now
-    strategy:
-      fail-fast: false
-      matrix:
-        mcp-major: ["1", "2"]
     env:
       VERSION: ${{ github.event_name == 'release' && github.ref_name || inputs.verify-version }}
-      MCP_MAJOR: ${{ matrix.mcp-major }}
     steps:
       # Checkout only for scripts/pypi_smoke.py — the SHARED cold-start verifier this job's
       # inline copy was extracted into (2026-08-20), so the daily pypi-smoke.yml exercises the
@@ -190,7 +234,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Refuse a dispatch that names nothing to verify
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -199,7 +243,7 @@ jobs:
         run: |
           set -euo pipefail
           V="${VERSION#v}"
-          if [ "$MCP_MAJOR" = "1" ]; then PIN="mcp>=1.24,<2"; else PIN="mcp>=2,<3"; fi
+          PIN="mcp>=2,<3"
           # Unpinned by design (Scorecard Pinned-Dependencies warns here): this is the end user's
           # own `pip install` from PyPI; built == uploaded is proven by the attestation above.
           python -m venv /tmp/verify-env
@@ -210,6 +254,9 @@ jobs:
             echo "not on PyPI yet (attempt $i/20) — waiting 30s"; sleep 30
           done
           echo "::error::proximo-proxmox==$V never became installable from PyPI"; exit 1
+      - name: Assert the client venv resolved mcp 2.x
+        run: |
+          /tmp/verify-env/bin/python -c "import importlib.metadata as m; v = m.version('mcp'); assert v.split('.')[0] == '2', f'the verify venv resolved mcp {v}'; print('mcp', v)"
       - name: Cold-start the server over stdio and assert version + tools/list
         # The verifier body lived inline here until 2026-08-20; it moved to
         # scripts/pypi_smoke.py (every check preserved; the per-major serverInfo read now
@@ -220,5 +267,4 @@ jobs:
         # beside its own interpreter.
         env:
           PROXIMO_SMOKE_VERSION: ${{ env.VERSION }}
-          PROXIMO_SMOKE_MCP_MAJOR: ${{ env.MCP_MAJOR }}
         run: /tmp/verify-env/bin/python scripts/pypi_smoke.py

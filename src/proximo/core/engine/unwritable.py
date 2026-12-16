@@ -83,7 +83,8 @@ UNBUILT = "unbuilt"
 UNREAD = "unread"
 
 #: The key of an answer whose data holds a number JSON cannot write as the vendor spelled it (`wire.ANSWER_TEXT`):
-#: the vendor's body text, exactly as it sent it, or None when the answer holds a value Proximo withholds, or False when
+#: the vendor's body text as it sent it (a registered secret and a URL's password withheld in it), or None when
+#: the answer holds a value Proximo withholds, or False when
 #: the answer repeats a key (its text could hold a value the read answer does not). Every door hands it beside the
 #: sentence, as the fact `text` (null when not shown).
 TEXT = "vendor_text"

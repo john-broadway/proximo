@@ -18,7 +18,6 @@ so a runbook cannot go stale silently. Stdlib only: the SDK is touched in
 """
 from __future__ import annotations
 
-import inspect
 import re
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -173,13 +172,10 @@ def _fixed(text: str) -> Callable[[], str]:
 
 
 def register(server: object, runbooks: Iterable[Any] = ()) -> None:
-    """Register the five on an MCP server instance (the SDK's `prompt` decorator, both majors),
+    """Register the five on an MCP server instance (the SDK's `prompt` decorator),
     then the operator's runbooks the door read at its start (`core.runbooks.Runbook`: name, title
-    and the served text), each a prompt with no arguments and one fixed description. `title` is
-    passed only to an SDK whose `prompt` takes it."""
+    and the served text), each a prompt with no arguments and one fixed description."""
     for fn in RUNBOOKS:
         server.prompt()(fn)  # type: ignore[attr-defined]
-    titled = "title" in inspect.signature(server.prompt).parameters  # type: ignore[attr-defined]
     for book in runbooks:
-        extra = {"title": book.title} if titled else {}
-        server.prompt(name=book.name, description=OPERATORS, **extra)(_fixed(book.text))  # type: ignore[attr-defined]
+        server.prompt(name=book.name, description=OPERATORS, title=book.title)(_fixed(book.text))  # type: ignore[attr-defined]

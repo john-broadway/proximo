@@ -45,7 +45,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: proximo:scan
-          version: v0.76.2   # the scanner itself, latest; the action pins only its own code
+          version: v0.77.0   # the scanner itself, latest; the action pins only its own code
           format: sarif
           output: trivy-results.sarif
           severity: CRITICAL,HIGH
@@ -64,7 +64,7 @@ jobs:
           exit-code: '1'
 
       - name: Upload Trivy SARIF
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always()
         with:
           sarif_file: trivy-results.sarif

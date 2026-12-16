@@ -1,3 +1,20 @@
+proximo (0.59.0-1) UNRELEASED; urgency=medium
+
+  * Track upstream 0.59.0 (breaking: mcp 2.x only; Python 3.13 floor; a value
+    outside a parameter's published list and a name given twice are refused
+    with exit 3; an ssh command that may have run exits 6; the network doors
+    answer 401 on every path but health).
+  * mcp 2.x only (mcp>=2.3.0,<3): every 1.x path is gone, so the bundled venv
+    carries mcp 2.x and nothing older.
+  * Python 3.13 is the floor (Debian 13 ships 3.13). The package depends on
+    the exact python3.X it was built against.
+  * The package is built from the hash-pinned requirements/runtime.txt (not
+    whatever PyPI serves that day), against the build host's default
+    python3.X, and is attached to each release. This one was built, passed
+    lintian, and was installed, run and purged on a PVE 9 node before release.
+
+ -- John Broadway <271895126+john-broadway@users.noreply.github.com>  Wed, 16 Dec 2026 02:00:00 +0000
+
 proximo (0.58.0-1) UNRELEASED; urgency=medium
 
   * Track upstream 0.58.0 (breaking: every door says the vendor's own
@@ -536,6 +553,8 @@ proximo (0.31.2-1) UNRELEASED; urgency=medium
     smaller hardening across audit_verify/webguard/hw_mappings/blast/pbs/
     receipt. No tool-surface change.)
 
+ -- John Broadway <271895126+john-broadway@users.noreply.github.com>  Sat, 08 Aug 2026 01:10:39 +0000
+
 proximo (0.31.1-1) UNRELEASED; urgency=high
 
   * Track upstream 0.31.1 (patch - security: GHSA-g6cj-pr64-35w5 (HIGH) affects
@@ -547,6 +566,8 @@ proximo (0.31.1-1) UNRELEASED; urgency=high
     call the vulnerable PKCS#7 surface. Adds a named test guarding the floor,
     which the existing bounds test could not see. Also carries the three deferred
     0.31.0 review findings and current GitHub Actions SHA pins.)
+
+ -- John Broadway <271895126+john-broadway@users.noreply.github.com>  Thu, 06 Aug 2026 19:13:24 +0000
 
 proximo (0.31.0-1) UNRELEASED; urgency=medium
 

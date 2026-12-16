@@ -234,9 +234,9 @@ def test_only_a_refused_mutation_writes_the_proposal_and_a_plan_writes_nothing(a
 
 #: the characters that smuggle: reorder or hide what a person reads. By Unicode category (Cf, Zl, Zp, Cs, Cc) the
 #: echo escapes them; this is the known list, kept so a category change that dropped one is a red test.
-SMUGGLERS = ["‪", "‫", "‬", "‭", "\u202e", "⁦", "⁧", "⁨", "⁩", "​",
-             "‌", "‍", "‎", "‏", "⁠", "﻿", "؜", "­", "᠎", " ",
-             " ", "\U000e0041", "\U000e007f", "\x1b", "\x07", "\x7f", "\ud800", "\udfff"]
+SMUGGLERS = ["\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069", "\u200b",
+             "\u200c", "\u200d", "\u200e", "\u200f", "\u2060", "\ufeff", "\u061c", "\u00ad", "\u180e", "\u2028",
+             "\u2029", "\U000e0041", "\U000e007f", "\x1b", "\x07", "\x7f", "\ud800", "\udfff"]
 
 
 @pytest.mark.parametrize("ch", SMUGGLERS, ids=[f"U+{ord(c):04X}" for c in SMUGGLERS])
@@ -319,15 +319,3 @@ def test_a_consent_prefix_under_eight_characters_is_refused(armed_plane, tmp_pat
     cid = _refused_call(armed_plane, tmp_path, monkeypatch, {"memory": 4096})
     assert cli.main(["consent", "show", cid[:7]]) == cli.EXIT_REFUSED and "at least 8" in capsys.readouterr().err
     assert cli.main(["consent", "show", cid[:8]]) == cli.EXIT_OK
-
-
-def test_the_1x_branch_seals_too():
-    """Only one mcp major is installed per run, so the other branch of `make_server` cannot run there; this pins
-    that BOTH are wired to the exit: a success sealed, an error bounded. (The 1.x branch sealed only a success
-    until 0.49.0's public CI leg on mcp 1.x; the behaviour tests above run the installed branch.)"""
-    import inspect
-
-    from proximo.core.doors import mcpcompat
-    src = inspect.getsource(mcpcompat.make_server)
-    assert src.count("seal_result(name, await super().call_tool") == 2
-    assert src.count("raise _bounded(name, e) from _bounded_cause(e)") == 2

@@ -130,6 +130,14 @@ def timeout() -> int:
     return int(raw)
 
 
+def target_report() -> dict[str, Any]:
+    """For the doctor: whether an ssh destination is set and where an exec lands, as configured (a name or user@host;
+    a port lives in the operator's ssh config). A value that is not a plain destination is never echoed."""
+    raw = os.environ.get(TARGET_ENV, "").strip()
+    return {"ssh_target_configured": bool(raw),
+            "ssh_target": (raw if valid_destination(raw) else "not an ssh destination") if raw else None}
+
+
 def timeout_report() -> tuple[int | None, list[str]]:
     """For the doctor: the effective wait and no flag, or None and the one flag sentence (never the value)."""
     try:
@@ -196,6 +204,11 @@ def argv_for(op: str, params: dict[str, Any], host: bool = False) -> list[str]:
     raise ProximoError(f"{op!r} is not a container shell operation")
 
 
+def _not_sent() -> str:
+    from proximo.core.vendor.wire import NOT_SENT
+    return NOT_SENT
+
+
 def _nothing_ran(said: str) -> ProximoError:
     """A failure the lane itself says started nothing, marked as the wire marks a call it never sent (`wire.NOT_SENT`),
     so its error row says `never-sent` and doctor never lists it as a call that may have landed."""
@@ -222,13 +235,17 @@ class ShellClient:
                 f"exit {SPLIT_EXIT}; }}; echo proximo-ran-{ran} >&2; exec {run}")
 
     def call(self, method: str, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        m = _match(path)
-        if m is None:
-            raise ProximoError(f"{method} {path} is not a shell address")
-        node, vmid, op = m["node"], m["vmid"], m["op"]
-        where = f"container {vmid}" if vmid is not None else f"node {node}"
-        split, ran = secrets.token_hex(16), secrets.token_hex(16)
-        remote = self.remote(node, vmid, argv_for(op, dict(params or {}), host=vmid is None), split, ran)
+        try:        # everything before ssh starts is a refusal: nothing was sent, whatever its class
+            m = _match(path)
+            if m is None:
+                raise ProximoError(f"{method} {path} is not a shell address")
+            node, vmid, op = m["node"], m["vmid"], m["op"]
+            where = f"container {vmid}" if vmid is not None else f"node {node}"
+            split, ran = secrets.token_hex(16), secrets.token_hex(16)
+            remote = self.remote(node, vmid, argv_for(op, dict(params or {}), host=vmid is None), split, ran)
+        except ProximoError as refusal:
+            vars(refusal)[_not_sent()] = True
+            raise
         try:
             rc, out, err = _run(["ssh", *SSH_OPTS, self.target, remote], self.timeout)
         except subprocess.TimeoutExpired:

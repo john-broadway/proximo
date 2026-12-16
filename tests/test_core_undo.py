@@ -757,7 +757,7 @@ def test_the_plans_untrusted_label_is_the_twins(box, monkeypatch):
 
 # --- the fold: --------------------------------
 
-@pytest.mark.parametrize("sep", [" ", " ", "\x85"])
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029", "\x85"])
 def test_l3b1_a_row_holding_a_unicode_line_separator_is_one_row(box, monkeypatch, sep):
     """`json.dumps(ensure_ascii=False)` leaves U+2028, U+2029 and U+0085 raw inside a string; the
     one-read refactor split rows with `splitlines`, which cuts on those too, so a genuine row read
@@ -909,6 +909,51 @@ def test_a_plan_of_a_listed_create_whose_read_fails_says_the_record_is_not_there
     p = engine.plan(_tiered(*TOKEN_ROW), {}, TOKEN_PATH, cfg=box)
     assert p["current"] == {"creates": True, "exists": False, "read_back": {"error": "HTTPStatusError", "status": 404}}
     assert p["change"] == {"creates": TOKEN_PATH} and p["noop"] is False
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_listed_create_whose_read_back_the_token_is_refused_is_not_run_and_is_not_absence(box, monkeypatch, status):
+    """A 401 (an expired lease, a wrong or revoked secret) and a 403 (no privilege to read) say nothing about the
+    record: it is NOT KNOWN, never absent. The create is refused before it is sent, with the vendor's status in words,
+    and no `absent` capture is written (a restore would DELETE what this create may never have made)."""
+    w = _create_wire(monkeypatch, _status_error(status), answer=MINTED)
+    with pytest.raises(ProximoError, match=f"undo unavailable.*{status}"):
+        engine.execute(_tiered(*TOKEN_ROW), {}, cfg=box, path=TOKEN_PATH)
+    assert w.mutations() == [] and _capture_rows() == []
+    refused = [r for r in _rows() if r["action"] == "core.refuse"][-1]
+    assert refused["detail"]["needs"] == "undo" and refused["detail"]["status"] == status, refused
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_plan_of_a_listed_create_whose_read_the_token_is_refused_says_it_is_not_known(box, monkeypatch, status):
+    """The plan never says `exists: False` for a read the vendor refused the token: it says it did not see."""
+    _create_wire(monkeypatch, _status_error(status))
+    p = engine.plan(_tiered(*TOKEN_ROW), {}, TOKEN_PATH, cfg=box)
+    current = p["current"]
+    assert current["creates"] is True and current["exists"] is None, current
+    assert current["read_back"] == {"error": "HTTPStatusError", "status": status}, current
+    assert str(status) in current["why"] and "not known" in current["why"], current
+    assert p["noop"] is False
+
+
+def test_a_plan_of_a_listed_create_whose_ticket_login_was_refused_says_it_is_not_known(box, monkeypatch):
+    """PMG logs in on its first call, which is the plan's read: a refused login (any status) is not the record's
+    absence either."""
+    from proximo.core.vendor import wire
+    err = _status_error(500, method="POST", path="/access/ticket")
+    vars(err)[wire.LOGIN_REFUSED] = {"status": 500, "again": False}
+    _create_wire(monkeypatch, err)
+    current = engine.plan(_tiered(*TOKEN_ROW), {}, TOKEN_PATH, cfg=box)["current"]
+    assert current["exists"] is None and "not known" in current["why"], current
+    assert "refused the login with HTTP 500" in current["why"], current
+
+
+@pytest.mark.parametrize("status", [404, 500])
+def test_the_control_a_plan_whose_read_failed_with_the_records_absence_still_says_it_is_not_there(box, monkeypatch,
+                                                                                                  status):
+    _create_wire(monkeypatch, _status_error(status))
+    p = engine.plan(_tiered(*TOKEN_ROW), {}, TOKEN_PATH, cfg=box)
+    assert p["current"]["exists"] is False and "why" not in p["current"], p["current"]
 
 
 def test_an_absent_capture_is_restored_by_the_vendors_delete_plan_first_then_sent_and_receipted(box, monkeypatch):

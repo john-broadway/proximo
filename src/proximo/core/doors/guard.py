@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import logging
 import os
 import warnings
 from collections.abc import Callable
@@ -72,7 +73,25 @@ def _guarded_paths(scope) -> tuple[str, ...]:
     return (path,)
 
 
+class EverythingBut:
+    """A `protect` for a face whose only pre-bearer paths are the discovery routes it names: every other path, known
+    or unknown, meets the bearer, so a caller with none learns nothing, not even which paths exist (a 401 on all, never
+    a 404 on the ones that are not there). The exact spelling is matched: a trailing slash is not the route."""
+
+    def __init__(self, open_paths: tuple[str, ...]) -> None:
+        self.open_paths = frozenset(open_paths)
+
+    def __call__(self, path: str) -> bool:
+        return path not in self.open_paths
+
+
+def everything_but(*open_paths: str) -> EverythingBut:
+    return EverythingBut(open_paths)
+
+
 def _is_protected(protect: Callable[[str], bool], scope) -> bool:
+    if isinstance(protect, EverythingBut):   # a mount can only add protection: open only on the route's own spelling
+        return not any(p in protect.open_paths for p in _guarded_paths(scope)[-1:])
     return any(protect(p) for p in _guarded_paths(scope))
 
 
@@ -195,6 +214,14 @@ def _stop(*_: object) -> None:
     raise SystemExit(0)
 
 
+def _no_websocket_advice(rec: logging.LogRecord) -> bool:
+    """With `ws="none"` uvicorn answers an upgrade as plain HTTP and says to install a WebSocket library: advice that
+    changes nothing, since no door serves a WebSocket. The line says that instead."""
+    if isinstance(rec.msg, str) and rec.msg.startswith("No supported WebSocket library detected"):
+        rec.msg, rec.args = "This door serves no WebSocket; the request was answered as plain HTTP.", ()
+    return True
+
+
 def serve(app, host: str, port: int) -> None:
     """``uvicorn.run`` where a stop is an exit, not a death. Every face serves through this.
 
@@ -214,9 +241,12 @@ def serve(app, host: str, port: int) -> None:
 
     mcpcompat.withhold_logs()     # before the first request: the access log holds a caller's path and query
     previous = signal.signal(signal.SIGTERM, _stop)
+    errors = logging.getLogger("uvicorn.error")
+    errors.addFilter(_no_websocket_advice)
     try:
         uvicorn.run(app, host=host, port=port, ws="none")     # no door serves a WebSocket; its code logs the path
     finally:
+        errors.removeFilter(_no_websocket_advice)
         signal.signal(signal.SIGTERM, previous)
 
 
@@ -270,7 +300,7 @@ def guard_middleware(url: str, *, face: str, token: str | None, protect: Callabl
 class BearerAuthMiddleware(BaseHTTPMiddleware):
     """Require ``Authorization: Bearer <token>`` on the paths *protect* selects.
 
-    Discovery routes (agent card / openapi.json / healthz) stay open so clients can learn how
+    Discovery routes that name no path (agent card / healthz) stay open so clients can learn how
     to authenticate before authenticating. The 401 body shape is per-face (*unauthorized_body*):
     JSON-RPC error for A2A, a plain error object for HTTP.
     """

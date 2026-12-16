@@ -100,6 +100,9 @@ def render() -> str:
         out.append(f"| {label} | {by[key]} | " + " | ".join(str(per[p][key]) for p in PLANES) + " |")
     totals = " | ".join(str(sum(per[p].values())) for p in PLANES)
     out.append(f"| **every published address** | **{len(rows)}** | {totals} |")
+    shell = sum(1 for r in rows if r.wire == "ssh")
+    out += ["", f"Of the {len(rows)} rows, {len(rows) - shell} are addresses the vendor publishes and {shell} are the "
+                "shell lane's own. The README's address count is read from this line (`scripts/copy_ripple_check.py`)."]
     if by["SILENT"]:
         out += ["", f"**{by['SILENT']} published mutation(s) have NO verdict** (the guard is red):",
                 *(f"- `{r.key}`" for r in rows if classify(r) == "SILENT")]

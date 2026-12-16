@@ -47,7 +47,7 @@ class DispatchError(Exception):
 
 async def list_on(instance: Any) -> list[Any]:
     """The wire `Tool` objects of *instance* (`.name`, `.description`, the schema through
-    `mcpcompat.tool_input_schema`, spelled per SDK major)."""
+    `mcpcompat.tool_input_schema`)."""
     return await instance.list_tools()
 
 
@@ -112,17 +112,12 @@ async def call_on(instance: Any, name: Any, arguments: Any) -> dict[str, Any]:
 
 
 def normalize(result: Any) -> dict[str, Any]:
-    """One JSON object out of what an in-process `call_tool` returns, per SDK major.
+    """One JSON object out of what an in-process `call_tool` returns.
 
-    1.x answers `(content_blocks, structured_content)`: the structured dict IS what an MCP
-    client's structured output carries, so it is what a REST or A2A caller gets, verbatim. 2.x has
-    been unwrapped by `in_process_result` to that dict or to the content-block list; one JSON
-    text block parses to the same object. A bare dict passes; anything else is wrapped under
-    `result`. (Wrong, this answers an empty body for every read, and only driving the live face
-    showed it: the tuple is what the real SDK returns.)
+    `in_process_result` has unwrapped the SDK's result to its structured dict or to the
+    content-block list; one JSON text block parses to the same object. A bare dict passes;
+    anything else is wrapped under `result`.
     """
-    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
-        return result[1]
     if isinstance(result, dict):
         return result
     if isinstance(result, (list, tuple)):

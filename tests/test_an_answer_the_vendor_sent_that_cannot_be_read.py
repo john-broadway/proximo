@@ -33,12 +33,13 @@ NEVER = ("usage:", "unreachable", "not configured", "unconfigured", "did not com
 BODIES = {
     "deep-20000": b'{"data": ' + b'{"in": ' * 20000 + b'"bottom"' + b"}" * 20000 + b"}",
     "deep-50000": b'{"data": ' + b'{"in": ' * 50000 + b'"bottom"' + b"}" * 50000 + b"}",
+    "deep-1000000": b'{"data": ' + b'{"in": ' * 1_000_000 + b'"bottom"' + b"}" * 1_000_000 + b"}",
     "not-json": b"<html>ok</html>",
     "empty": b"",
     "cut-short": b'{"data": {"description": "ne',
 }
-WHY = {"deep-20000": "nested deeper", "deep-50000": "nested deeper", "not-json": "not JSON",
-       "empty": "empty", "cut-short": "cut short"}
+WHY = {"deep-20000": "nested deeper", "deep-50000": "nested deeper", "deep-1000000": "nested deeper",
+       "not-json": "not JSON", "empty": "empty", "cut-short": "cut short"}
 
 
 class _Vendor:
@@ -86,11 +87,25 @@ class _Vendor:
 #: Python 3.14's JSON reader is bounded by the real C stack, not a count: it reads these depths on the main thread
 #: and may refuse them on a door's worker thread. Where it reads one, the answer was READ, and what a door says of a
 #: deep answer it cannot write is test_a_deep_answer_is_answered_on_every_door's. The condition is not left to the
-#: machine: on 3.14 and later the two deep bodies are not this file's.
+#: machine: on 3.14 and later the two middling bodies are not this file's. `deep-1000000` is: on a default stack
+#: no Python reads a million levels (3.14 raises RecursionError on the main thread and on a worker alike), so the
+#: too-deep answer is tested on both versions, a confirmed PUT's "the call ran, do not send it again" included.
+#: Under `ulimit -s unlimited` 3.14's main thread does read it, and the shell then hands it whole (test_the_shell).
 _READS_DEEP = pytest.mark.skipif(sys.version_info >= (3, 14), reason="this Python's JSON reader may read this depth")
+_MAY_BE_READ = ("deep-20000", "deep-50000")
 
 
-@pytest.fixture(params=[pytest.param(k, marks=_READS_DEEP) if k.startswith("deep-") else k for k in sorted(BODIES)])
+def _this_stack_reads_a_million() -> bool:
+    """True when this Python, on this thread's stack, reads the million-deep body (3.14 under an unlimited
+    stack does); the shell's main thread has the same stack limit as this one, which pytest runs on."""
+    try:
+        json.loads(BODIES["deep-1000000"])
+    except RecursionError:
+        return False
+    return True
+
+
+@pytest.fixture(params=[pytest.param(k, marks=_READS_DEEP) if k in _MAY_BE_READ else k for k in sorted(BODIES)])
 def unread(request, vendor, tmp_path):
     """(the kind of body, the loopback vendor): the in-process doors' vendor forwards every call to it over HTTP."""
     from proximo.core.vendor import wire
@@ -202,6 +217,12 @@ def test_the_shell(unread, kind, tmp_path):
                             "description=new", "--confirm", "--wait", "0"],
                            env=env, capture_output=True, timeout=120)
     err = p.stderr.decode(errors="replace")
+    if body == "deep-1000000" and _this_stack_reads_a_million():
+        # 3.14's reader is bounded by the real C stack: under `ulimit -s unlimited` the shell's main thread
+        # READS a million levels (measured, 2026-12-16), and the answer is then handed whole (door contract 7).
+        assert p.returncode == 0, (p.returncode, err[-400:])
+        assert b'"bottom"' + b"}" * 1_000_000 in p.stdout, p.stdout[:200]   # the whole nesting, handed back
+        return
     _judge(kind, body, err)
     if kind == "put":                          # the call ran: its own end (0), the facts on stdout
         assert p.returncode == 0, (p.returncode, err[-400:])

@@ -32,7 +32,7 @@ from starlette.routing import Route
 from proximo.core.engine.principal import ledger_principal
 from proximo.core.engine.secretfile import refuse_exposed_secret
 
-from ..guard import escaped_routes, guard_middleware, require_auth_for_public
+from ..guard import escaped_routes, everything_but, guard_middleware, require_auth_for_public
 from . import store as door_store
 from .card import RUNBOOK_PREFIX, build_agent_card, extended_card
 from .executor import ProximoAgentExecutor
@@ -261,7 +261,8 @@ def build_app(rpc_url: str | None = None, *, token: str | None = None,
     rpc = rpc_path.rstrip("/")
     middleware = guard_middleware(
         rpc_url, face="A2A", token=token,
-        protect=lambda path: path.rstrip("/") == rpc,
+        # every other path, known or not, meets the bearer
+        protect=everything_but(*(r.path for r in routes if r.path.rstrip("/") != rpc)),
         unauthorized_body={"jsonrpc": "2.0", "id": None,
                            "error": {"code": -32001, "message": "unauthorized"}},
         allowed_hosts=allowed_hosts, record=record,

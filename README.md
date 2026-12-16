@@ -10,7 +10,7 @@
 <!-- mcp-name: io.github.john-broadway/proximo-proxmox -->
 
 <p align="center">
-  <a href="https://github.com/john-broadway/proximo/actions/workflows/ci.yml"><img src="https://github.com/john-broadway/proximo/actions/workflows/ci.yml/badge.svg" alt="CI"></a> <a href="https://github.com/john-broadway/proximo/actions/workflows/codeql.yml"><img src="https://github.com/john-broadway/proximo/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a> <a href="https://github.com/john-broadway/proximo/releases"><img src="https://img.shields.io/github/v/release/john-broadway/proximo" alt="Release"></a> <a href="https://pypi.org/project/proximo-proxmox/"><img src="https://img.shields.io/pypi/v/proximo-proxmox" alt="PyPI"></a> <a href="./pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="Python 3.12+"></a> <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License AGPL-3.0-or-later"></a>
+  <a href="https://github.com/john-broadway/proximo/actions/workflows/ci.yml"><img src="https://github.com/john-broadway/proximo/actions/workflows/ci.yml/badge.svg" alt="CI"></a> <a href="https://github.com/john-broadway/proximo/actions/workflows/codeql.yml"><img src="https://github.com/john-broadway/proximo/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a> <a href="https://github.com/john-broadway/proximo/releases"><img src="https://img.shields.io/github/v/release/john-broadway/proximo" alt="Release"></a> <a href="https://pypi.org/project/proximo-proxmox/"><img src="https://img.shields.io/pypi/v/proximo-proxmox" alt="PyPI"></a> <a href="./pyproject.toml"><img src="https://img.shields.io/badge/python-3.13%2B-blue" alt="Python 3.13+"></a> <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License AGPL-3.0-or-later"></a>
 </p>
 
 <p align="center">
@@ -187,7 +187,7 @@ Forge a byte yourself and watch the chain refuse: <a href="VERIFY.md">VERIFY.md<
 
 Those backends are deliberately boring. Anyone can call them. **The product is the trust layer over them.**
 
-Six tools, every address. The vendor publishes the API; Proximo serves it whole and governs each address by what it is: 1,804 published addresses across the four products, 884 reads, 785 mutations open to an armed operator each with an authored blast-radius tier, 32 opened by an operator's switch (guest agent, container and node shell), 5 on the download lane, 20 held on purpose with a sentence, 78 excluded as not JSON calls. The record is generated from the vendor's own schema and a stale copy fails the suite: [`docs/arena.md`](docs/arena.md).
+Six tools, every address. The vendor publishes the API; Proximo serves it whole and governs each address by what it is: 1,799 published addresses across the four products and 5 shell-lane rows, 884 reads, 785 mutations open to an armed operator each with an authored blast-radius tier, 32 opened by an operator's switch (guest agent, container and node shell), 5 on the download lane, 20 held on purpose with a sentence, 78 excluded as not JSON calls. The record is generated from the vendor's own schema and a stale copy fails the suite: [`docs/arena.md`](docs/arena.md).
 
 Where an operator actually starts, in the six-tool grammar:
 
@@ -207,11 +207,11 @@ The six tools with typed inputs: [`docs/TOOLS.md`](docs/TOOLS.md) · the walkthr
 
 **The core alone, no model in the loop:** the same install ships `proximo-core pve GET /nodes/pve1/status` (or `--plan` on any address: the verdict and the published schema, touching nothing), and the estate memory behind `proximo-core learn | where 105 | uses local | changed 24h`: what the governed reads have seen, answered from one file beside the ledger, no model, no network. Its import closure is `httpx` and nothing else (measured by a test); every published address on all four products; the same arm gate, tiers and audit ledger as the MCP door. The core has its own network doors, each the 0.44 face's perimeter with the core behind it: `proximo-mcp-http` (MCP over streamable HTTP), `proximo-http` (REST, `POST /tools/{name}` with an OpenAPI document) and `proximo-a2a` (an Agent2Agent card whose skills are the six tools).
 
-> 📦 **`0.58.0`**: on [PyPI](https://pypi.org/project/proximo-proxmox/), [GitHub](https://github.com/john-broadway/proximo/releases/tag/v0.58.0), and [GHCR](https://github.com/john-broadway/proximo/pkgs/container/proximo) (signed multi-arch image).
+> 📦 **`0.59.0`**: on [PyPI](https://pypi.org/project/proximo-proxmox/), [GitHub](https://github.com/john-broadway/proximo/releases/tag/v0.59.0) (with a Debian package for PVE 9 nodes attached), and [GHCR](https://github.com/john-broadway/proximo/pkgs/container/proximo) (signed multi-arch image).
 >
-> **New in 0.58.0 (breaking: the vendor's own words, and an unknown said as unknown).** Every door says the vendor's own reason when the vendor answers an error status, and a program reads it under `vendor_error`. A confirmed call sent with no status back is said as not known (`ran_unknown`), never as failed: the shell exits 6 for it, where it exited 4. A call that ran and whose answer cannot be written says that it ran (`ran_answer_unwritable`). Every door hands the vendor's whole answer and writes a hidden character as its escape. The core's modules moved into `proximo.core.engine`, `proximo.core.doors` and `proximo.core.vendor`. Each change is in [CHANGELOG.md](CHANGELOG.md).
+> **New in 0.59.0 (breaking: mcp 2.x only, Python 3.13, and a caller's mistake refused before it is sent).** Proximo supports mcp 2.x only and Python 3.13 and 3.14. A Debian package (`apt install ./proximo_0.59.0-1_amd64.deb` on a PVE 9 node) is attached to each GitHub release. A value outside a parameter's published list, and a name given twice where the vendor takes it once, are refused before they reach Proxmox (exit 3). A read's path may drop its leading slash. The network doors answer 401 on every path but health, REST answers a vendor's 400 as 400, and a URL's password is withheld in more of its spellings. Found by kevwillow (#142) and r4mp (#152), among others; each change is in [CHANGELOG.md](CHANGELOG.md).
 >
-> Recent: **0.57.1** was a security patch: the A2A door keeps no caller's message. See [SECURITY.md](SECURITY.md) for what each control honestly holds.
+> Recent: **0.58.0** made every door say the vendor's own reason, an unknown outcome as unknown, and hand the whole answer. See [SECURITY.md](SECURITY.md) for what each control honestly holds.
 
 Proximo runs **on your machine**, on demand. No daemon, no open port.
 
@@ -248,10 +248,10 @@ One container is the demo. A cluster is the point.
 
 ## Status: the arena record
 
-- 🩸 **0.58.0**: **breaking.** The vendor's own words on every refusal, an unknown outcome said as unknown,
-  the whole answer on every door, and the core in three folders. 7,676 tests.
+- 🩸 **0.59.0**: **breaking.** mcp 2.x only, Python 3.13 floor, a Debian package, and a caller's mistake
+  refused before it is sent. 8,209 tests.
 
-**The numbers, honestly:** six tools over 1,804 published addresses, governed by what each address is (its method decides read or write, total by construction; the blast-radius tier is the one human-authored column, and an untiered mutation is refused, armed or not). **7,676 in-process tests** (ruff + pyright clean) pin the engine, the six pillars, the doors and the records, and a gate round neuters each pillar's gate one at a time and asks the suite to notice. This workspace administers its own Proxmox estate through Proximo daily (dogfood).
+**The numbers, honestly:** six tools over 1,799 published addresses and 5 shell-lane rows, governed by what each address is (its method decides read or write, total by construction; the blast-radius tier is the one human-authored column, and an untiered mutation is refused, armed or not). **8,209 in-process tests** (ruff + pyright clean) pin the engine, the six pillars, the doors and the records, and a gate round neuters each pillar's gate one at a time and asks the suite to notice. This workspace administers its own Proxmox estate through Proximo daily (dogfood).
 
 **Proven live** (not mocks): the governed path end to end against a real PVE 9 node through this door, plans reading the live target, receipts on the keyed chain, before-state captures and their restore. The 0.44 wrappers' live record (a 3-node cluster, PBS, PMG, PDM, a real cross-datacenter move) stays in [`CHANGELOG.md`](./CHANGELOG.md) where it was earned; it is not re-claimed for the core.
 **Not yet proven — said plainly:** a small local model finishing a whole task through this door. Measured and driven on 0.45: a stock 1.5B behind llama.cpp with a 4,096-token context the server enforces, against a real PVE node, read-only. Its calls landed and the door's refusals named the fix each time (an invented field, the real ones listed); the prompt peaked at 3,074 tokens; the model did not finish the task, it invented a number. *Hardware*-watchdog fencing (needs physical iTCO/IPMI), and behavior at production scale. The 20 held addresses are never fired: refused by sentence, by design, not a gap.

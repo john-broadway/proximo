@@ -9,9 +9,11 @@ bearer tokens + A2A signing key (``core/doors/guard.py`` / ``core/doors/a2a/app.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
+from bisect import bisect_left
 
 # --- The output scrubber ------------------------------------------------------------------------
 # Every secret Proximo reads by path is registered here at read time (read_secret), and any text
@@ -25,6 +27,172 @@ _MIN_SECRET_LEN = 8
 _REDACTED = "<redacted>"
 _lock = threading.Lock()
 _registered: set[str] = set()
+# The other spellings of each registered secret a vendor's JSON body may hold (`\\/`, `\\"`, `\\uXXXX`), kept apart
+# so registered_count() stays the count of secrets; computed once, at registration.
+_spellings: set[str] = set()
+# --- A URL's password -----------------------------------------------------------------------------------------------
+# A URL's scheme separator as text writes it: `://`, JSON-escaped (`:` `\` `/` `\` `/`), or percent-encoded
+# `%3A%2F%2F`; the text before it is a scheme of any case. What stands between it and the password is the user: it may
+# hold a plain `@` (an email address), `%40` or the JSON escapes `\u0040` / `\x40`, and `%3A`, `\u003a`, `\x3a` written
+# for a colon; it ends at a plain `:` (or `\:`), or at the LAST encoded colon the rest still fits. No span holds a
+# quote, a backslash or `<>` (none stands in a URL), so a URL in compact JSON never reaches a later field's @.
+#
+# Why a scanner and not one pattern: the user can end at any of many encoded colons, and a pattern that tries each in
+# turn reads the whole password again for each (a text of `%3A` repeated was quadratic: 30,000 characters took 20 s).
+# Here every span is found ONCE per separator (a run is read by a possessive pattern, the `@` and colon positions by one
+# `finditer`), and each candidate end of the user is then judged with a bisect, so a text is read in linear time. Every
+# run stops at the next separator's slash, so one separator never rereads another's text.
+_SEP = r"(?::\\?/\\?/|%3[Aa]%2[Ff]%2[Ff])"
+_USER_CHAR = r'(?:(?!%2[Ff])[^\s:/?#"\\<>]|\\u0040|\\x40|\\u003[Aa]|\\x3[Aa])'
+_USER_RUN = re.compile(_USER_CHAR + "*+")
+_COLON_IN_USER = re.compile(r"%3[Aa]|\\u003[Aa]|\\x3[Aa]")      # an encoded colon the user run holds
+_COLON_AT_END = re.compile(r":|\\:")                              # the colon that ends the run
+_PW_CHAR = r'(?:(?!%2[Ff])[^\s/?#"\\<>])'
+_PW_RUN = re.compile(_PW_CHAR + "*+")                             # what a plain password can hold
+_AT_OR_ESCAPE = re.compile(r"@|\\")
+_AT_ANY_OR_ESCAPE = re.compile(r"@|%40|\\")
+_BACKSLASH = re.compile(r"\\")
+_AT_ANY = re.compile(r"@|%40")
+_AT_PLAIN = re.compile(r"@")
+_AT_ESCAPED = ("\\u0040", "\\x40")
+_STOP = re.compile(r"[\s<>\\]|" + _SEP)                          # what ends a password that holds a slash or a quote
+# A password holding a raw `/`, `?`, `#` or `"` (no escape of its own) ends at the FIRST `@`, since where the authority
+# stops cannot be told otherwise (a plain `@` only: an encoded one can be in the password). NOT when what follows the
+# colon is a port and what ends it (`https://host:8006/api2/json/access/users/root@pam`, `...:8006?who=root@pam`,
+# compact JSON, or the same percent-encoded): that is no password.
+_PORT_END = r"""(?:[/?#"',;)\]}]|%2[Ff]|%3[Ff]|%23|$)"""
+_PORT = re.compile(r"\d{1,5}" + _PORT_END)
+# The separators worth the scan, found in C: one whose user ends at a colon and whose password is followed by an `@`
+# (written any way for a plain password, a plain `@` for the other), or one whose user holds an encoded colon with a
+# character after it. The scan below judges each one exactly; this only skips the rest, so a text of a million
+# separators with nothing to hide costs no Python at all.
+_ENCODED_COLON = r"(?:%3[Aa]|\\u003[Aa]|\\x3[Aa])"
+_SPECIAL_CHAR = r"(?:(?!" + _SEP + r")[^\s<>\\])"
+_IN_RUN = _USER_CHAR + "*?" + _ENCODED_COLON
+_IN_RUN_COMMON, _IN_RUN_SPECIAL = _IN_RUN + _PW_CHAR, _IN_RUN + _SPECIAL_CHAR
+# A `[` may stand in the user (`https://[u]:password@h`); what the authority opens with is NOT a user when it is a
+# bracketed IPv6 host (a colon between the brackets, hex digits, dots and an optional zone: `https://[::1]:8006/x`).
+_NOT_HOST = r"(?!\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:%25?[\w.~-]+)?\])"
+_COMMON_SEPS = re.compile(
+    r"(?<=[A-Za-z0-9+.-])" + _SEP + "(?=" + _NOT_HOST + _USER_CHAR + r"*+(?::|\\:)(?:" + _PW_CHAR
+    + r"+(?:@|%40)|" + _PW_CHAR + r"++(?:\\u0040|\\x40))|" + _IN_RUN_COMMON + ")")
+_SPECIAL_SEPS = re.compile(
+    r"(?<=[A-Za-z0-9+.-])" + _SEP + "(?=" + _NOT_HOST + _USER_CHAR + r"*+(?::|\\:)(?!\d{1,5}" + _PORT_END
+    + r")(?:(?!" + _SEP + r")[^\s<>\\])+?@|" + _IN_RUN_SPECIAL + ")")
+
+
+def _run_end(run: re.Pattern[str], text: str, at: int) -> int:
+    """Where the run of characters `run` describes ends, from `at` (a run that may be empty always matches)."""
+    m = run.match(text, at)
+    return m.end() if m else at
+
+
+def _scan_urls(text: str, special: bool) -> str:
+    """`text` with each URL's password withheld, the scheme, the user, the host and the rest standing. `special` reads
+    the password that holds a `/`, `?`, `#` or `"` (to the first plain `@`); otherwise a password is what a URL can hold
+    (to the last `@` of the authority)."""
+    if "@" not in text and "%40" not in text and "\\u0040" not in text and "\\x40" not in text:
+        return text                                # no `@` written any way: no password to end at
+    out: list[str] = []
+    done = 0                                       # text before this is copied or withheld
+    colon_end, colon_in = _COLON_AT_END.match, _COLON_IN_USER.search
+    for sep in (_SPECIAL_SEPS if special else _COMMON_SEPS).finditer(text):
+        e = sep.end()
+        if sep.start() < done:
+            continue
+        u = _run_end(_USER_RUN, text, e)
+        end_colon = colon_end(text, u)
+        if not end_colon and not colon_in(text, e, u):
+            continue                               # the user ends at no colon
+        # each way the user can end, longest user first: the colon that ends the run, then each encoded colon in it
+        cands: list[tuple[int, int]] = []          # (where the password starts, where its run ends)
+        tail = _run_end(_PW_RUN, text, u)
+        if not end_colon:
+            if special:
+                stop = _STOP.search(text, u)
+                found = _AT_OR_ESCAPE.search(text, e, stop.start() if stop else len(text))
+            else:
+                found = _AT_ANY_OR_ESCAPE.search(text, e, tail + 6)
+            if not found:
+                continue                           # no `@` for a password to end at
+        if end_colon:
+            start = end_colon.end()
+            cands.append((start, tail if text[u] == ":" else _run_end(_PW_RUN, text, start)))
+        inner = [m.end() for m in _COLON_IN_USER.finditer(text, e, u)]
+        if inner:
+            backslashes = [m.start() for m in _BACKSLASH.finditer(text, e, u)]
+            for start in reversed(inner):
+                k = bisect_left(backslashes, start)
+                cands.append((start, backslashes[k] if k < len(backslashes) else tail))
+        if not cands:
+            continue
+        span = _pick_special(text, e, u, cands) if special else _pick_common(text, e, cands)
+        if span:
+            out.append(text[done:span[0]])
+            out.append(_REDACTED)
+            done = span[1]
+    if not out:
+        return text
+    out.append(text[done:])
+    return "".join(out)
+
+
+def _pick_common(text: str, e: int, cands: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """The first candidate (longest user first) whose password runs to an `@`: the LAST one in its run."""
+    hi = max(run for _, run in cands)
+    ats = [m.start() for m in _AT_ANY.finditer(text, e, hi)]
+    for start, run in cands:
+        if run > start and text.startswith(_AT_ESCAPED, run):
+            return start, run
+        i = bisect_left(ats, run) - 1
+        if i >= 0 and ats[i] > start:
+            return start, ats[i]
+    return None
+
+
+def _pick_special(text: str, e: int, u: int, cands: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """The first candidate (longest user first), not a port, whose password runs to the FIRST plain `@` before a space,
+    `<`, `>`, a backslash or another separator."""
+    stops: list[int] = []
+    for m in _STOP.finditer(text, e):
+        stops.append(m.start())
+        if m.start() >= u:
+            break
+    else:
+        stops.append(len(text))
+    ats = [m.start() for m in _AT_PLAIN.finditer(text, e, stops[-1])]
+    scanned = stops[-1]                            # every plain `@` before this is in `ats`
+    for start, _ in cands:
+        if _PORT.match(text, start):
+            continue
+        if start <= u:
+            stop = stops[bisect_left(stops, start)]
+        else:
+            m = _STOP.search(text, start)
+            stop = m.start() if m else len(text)
+        if stop > scanned:                         # an end-of-run candidate: its run is past the user's
+            ats += [m.start() for m in _AT_PLAIN.finditer(text, scanned, stop)]
+            scanned = stop
+        i = bisect_left(ats, start + 1)
+        if i < len(ats) and ats[i] < stop:
+            return start, ats[i]
+    return None
+
+
+def _url_common(text: str) -> str:
+    return _scan_urls(text, False)
+
+
+def _url_special(text: str) -> str:
+    return _scan_urls(text, True)
+
+
+# No scheme: `user:password@host`. Told from text like `from:alice@example.com`, a task's `UPID:...:root@pam:` or
+# `local-zfs:vm-100-disk-0@snap` only by the host: an address, a bracketed IPv6 or a `host:port`. A host that is a bare
+# name is NOT taken (a mail address has no port, and nothing else tells it from this shape).
+_URL_BARE = re.compile(
+    r"(?<![\w.%+\-:/@\\])([\w.%+\-]{1,64}:)[^\s:/?#@\"'\\<>\[\]]{1,256}"
+    r"(?=@(?:\[[0-9A-Fa-f:.]+\]|(?:\d{1,3}\.){3}\d{1,3}(?![\w.-])|[A-Za-z0-9][A-Za-z0-9.-]*:\d{1,5}(?![\w])))")
 _SHAPES = (
     re.compile(r"(PVEAPIToken=)\S+"),
     re.compile(r"(PBSAPIToken=)\S+"),
@@ -32,11 +200,34 @@ _SHAPES = (
     re.compile(r"(Bearer )\S+"),
     re.compile(r"((?:PVE|PBS|PDM|PMG)AuthCookie=)\S+"),      # a served ticket on the wire (2026-11-05)
     re.compile(r"(CSRFPreventionToken[=:]\s*)\S+"),
-    # the PASSWORD of a URL's userinfo (what follows the user and its colon, to the authority's last @); the scheme, the
-    # user, the host and the rest stand. No span holds a quote, a backslash or `<>` (none stands in a URL), so a URL in
-    # compact JSON never reaches a later field's @. Anchored on `://`, no span holds a `/`: the scan is linear.
-    re.compile(r'(?<=[A-Za-z0-9+.-])(://[^\s:/?#@"\\<>]*:)[^\s/?#"\\<>]+(?=@)'),
+    # THE PASSWORD OF A URL'S USERINFO (what follows the user and its colon, to the authority's `@`): the scheme, the
+    # user, the host and the rest stand. Three passes, each linear; a vendor echoes a URL as written.
+    _url_common,
+    _url_special,
+    _URL_BARE,
 )
+
+
+_ESCAPE_HEX = re.compile(r"\\\\|\\u([0-9a-f]{4})")      # an escaped backslash (skipped) or a `\\uXXXX`
+
+
+def _upper_hex(spelled: str) -> str:
+    """`spelled` with the hex digits of each `\\uXXXX` escape in upper case, every other character as written."""
+    return _ESCAPE_HEX.sub(lambda m: m.group(0) if m.group(1) is None else "\\u" + m.group(1).upper(), spelled)
+
+
+def _json_spellings(value: str) -> set[str]:
+    """How a vendor's JSON writes `value`: quotes and backslashes escaped, a slash as `\\/`, a non-ASCII character as
+    `\\uXXXX` or as itself, and every character as `\\uXXXX`, the hex in either case (the letters of the value itself
+    stand as they are). Only those that differ from the value."""
+    spelled: set[str] = set()
+    for ascii_only in (True, False):
+        plain = json.dumps(value, ensure_ascii=ascii_only)[1:-1]
+        spelled.update((plain, plain.replace("/", "\\/"), _upper_hex(plain), _upper_hex(plain).replace("/", "\\/")))
+    every = "".join(f"\\u{ord(c):04x}" if ord(c) < 0x10000 else json.dumps(c)[1:-1] for c in value)
+    spelled.update((every, _upper_hex(every)))
+    spelled.discard(value)
+    return {x for x in spelled if len(x) >= _MIN_SECRET_LEN}
 
 
 def register_secret(value: str | None) -> None:
@@ -45,6 +236,7 @@ def register_secret(value: str | None) -> None:
         return
     with _lock:
         _registered.add(value)
+        _spellings.update(_json_spellings(value))
 
 
 def registered_count() -> int:
@@ -55,6 +247,7 @@ def clear_registered_secrets() -> None:
     """Test seam only: the registry is process-wide and never cleared in production."""
     with _lock:
         _registered.clear()
+        _spellings.clear()
 
 
 def redact(text: str) -> str:
@@ -63,12 +256,12 @@ def redact(text: str) -> str:
     if not text:
         return text
     with _lock:
-        literals = sorted(_registered, key=len, reverse=True)
+        literals = sorted(_registered | _spellings, key=len, reverse=True)
     for lit in literals:
         if lit in text:
             text = text.replace(lit, _REDACTED)
     for shape in _SHAPES:
-        text = shape.sub(lambda m: m.group(1) + _REDACTED, text)
+        text = shape(text) if callable(shape) else shape.sub(lambda m: m.group(1) + _REDACTED, text)
     return text
 
 

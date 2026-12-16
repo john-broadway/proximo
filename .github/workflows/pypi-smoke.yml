@@ -8,18 +8,16 @@
 # published artifact. Remediation is a human moving a dependency bound and cutting a release —
 # this job detects, it cannot fix.
 #
-# WHY IT EXISTS (2026-08-20 external report): CI's dual-major matrix tests the CHECKOUT, with
-# only mcp swapped over the lock (the lock's own major is 2.x since 0.44.0; the swapped leg is
-# whichever major it is not); release-pypi's verify job fresh-resolves the published
+# WHY IT EXISTS (2026-08-20 external report): CI tests the CHECKOUT, installed from the lock;
+# release-pypi's verify job fresh-resolves the published
 # wheel but runs only at release time. Between releases, the exact path most adopters take —
 # an unpinned resolve of the published wheel picking whatever PyPI serves today — was covered
 # by nobody. This closes that window at daily cost.
 #
-# Two legs, deliberately different questions:
+# One leg:
 # - adopter-latest: NO pin, WITH every published extra — the maximal fresh resolve; what
 #   `uvx proximo-proxmox` gets today, plus proof the optional faces still import together.
-# - floor-major: mcp pinned <2 — the still-supported 1.x combo an adopter who pins gets.
-# Both install the exact version PyPI calls latest and run scripts/pypi_smoke.py (the same
+# It installs the exact version PyPI calls latest and run scripts/pypi_smoke.py (the same
 # verifier release-pypi runs, so the release path is exercised daily instead of rotting
 # between releases). Slot 07:47 daily, clear of ci (06:13) and the weekly three
 # (03:27/04:41/05:23 Monday); ci.yml's keepalive re-enables this schedule like every other.
@@ -43,16 +41,11 @@ jobs:
           - leg: adopter-latest
             pin: ""
             extras: "[a2a,http,mcp-http]"
-            mcp-major: ""
-          - leg: floor-major
-            pin: "mcp>=1.24,<2"
-            extras: ""
-            mcp-major: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Resolve the version PyPI currently calls latest
         id: latest
         run: |
@@ -103,7 +96,6 @@ jobs:
       - name: Cold-start the installed server over stdio (shared verifier)
         env:
           PROXIMO_SMOKE_VERSION: ${{ steps.latest.outputs.version }}
-          PROXIMO_SMOKE_MCP_MAJOR: ${{ matrix.mcp-major }}
         run: /tmp/smoke-env/bin/python scripts/pypi_smoke.py
       - name: Optional faces and their declared deps import together (extras leg only)
         if: matrix.extras != ''

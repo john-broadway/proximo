@@ -50,7 +50,7 @@ def _client(token=TOKEN) -> TestClient:
 
 
 def test_the_document_lists_the_six_core_tools_and_speaks_for_the_core(env):
-    doc = _client().get("/openapi.json").json()
+    doc = _client().get("/openapi.json", headers={"Authorization": f"Bearer {TOKEN}"}).json()
     assert sorted(p.removeprefix("/tools/") for p in doc["paths"]) == SIX
     assert doc["info"]["description"] == face.DESCRIPTION
     assert "PROXIMO_SURFACES" not in doc["info"]["description"]
@@ -98,7 +98,8 @@ def test_the_bearer_is_the_shared_perimeter(env):
     wrong = c.post("/tools/proximo_find", json={"query": "x"}, headers={"Authorization": "Bearer nope"})
     none = c.post("/tools/proximo_find", json={"query": "x"})
     assert (wrong.status_code, none.status_code) == (401, 401)
-    assert (c.get("/healthz").status_code, c.get("/openapi.json").status_code) == (200, 200)
+    assert (c.get("/healthz").status_code, c.get("/openapi.json").status_code) == (200, 401)   # it lists paths
+    assert c.get("/openapi.json", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
     assert [m.cls.__name__ for m in face.build_app(token="t0k").user_middleware] == [
         "TrustedHostMiddleware", "CrossOriginGuardMiddleware", "BearerAuthMiddleware"]
 

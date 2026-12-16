@@ -101,8 +101,10 @@ def test_the_cross_origin_guard_holds_under_a_mount_prefix(env):
     assert r.status_code == 415, r.text
 
 
-def test_discovery_stays_open_under_a_mount_prefix(env):
-    assert _mounted().get("/proximo/openapi.json").status_code == 200
+def test_the_document_is_behind_the_bearer_and_health_stays_open_under_a_mount_prefix(env):
+    assert _mounted().get("/proximo/openapi.json").status_code == 401
+    assert _mounted().get("/proximo/openapi.json", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
+    assert _mounted().get("/proximo/healthz").status_code == 200
 
 
 def test_the_route_path_strips_only_a_whole_segment_prefix():

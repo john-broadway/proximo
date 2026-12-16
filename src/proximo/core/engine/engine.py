@@ -218,6 +218,29 @@ def resolve(product: str, method: str, path: str) -> Row:
     return row
 
 
+def slashed(product: str, method: str, words: str) -> str | None:
+    """`/` + `words` when those words, with a slash in front, are EXACTLY ONE published address of this
+    plane and a READ (a template counts: `nodes/pve1/status` is `/nodes/{node}/status`); else None, and the
+    words stay words to find. A model that leaves off the leading slash means the address, and one that names
+    no address (or names several) means what it said. A WRITE never gets this: a mutation names its exact path,
+    leading slash and all, on every door (the Director's ruling), so it is None for any method but GET. Every
+    door asks this one place."""
+    if method.upper() != "GET" or product not in apitree.PRODUCTS or not words or words.startswith("/") \
+            or any(c.isspace() for c in words) or len(words) > rawdoor.MAX_INPUT["path"]:
+        return None
+    path = "/" + words
+    try:
+        rawdoor.check_encodable(path=path)
+        rawdoor.reject_malformed(path, allow_placeholders=True)
+    except ProximoError:
+        return None
+    want = apitree.norm(rawdoor.canonical(path))
+    hit = {apitree.norm(raw) for raw, m, w in apitree._rows(product)
+           if m == method.upper() and w in ("http", "ssh") and not apitree.excluded(product, apitree.norm(raw))
+           and apitree.matches(want, apitree.norm(raw))}
+    return path if len(hit) == 1 else None
+
+
 def _suggestible(product: str, method: str, path: str) -> bool:
     """A path worth naming to a caller: a published row of THIS method that is not gated or held
     to a lane the caller did not open (a console tunnel, a vnc proxy) and not an ssh row."""
@@ -432,6 +455,7 @@ def plan(row: Row, args: dict[str, Any] | None = None, path: str | None = None,
         # THE SAME ORDER AS THE CALL: arguments before arm. An empty call is not a no-op on an
         # unarmed box either; the one thing the caller can fix without an operator is the call.
         verdict = Verdict(False, none_of, "arguments", consent_id=verdict.consent_id)
+    verdict = _outside_the_published_values(row, args, verdict)
     # The route is judged BEFORE the net's reads and the live state: a call that cannot be dialled reads nothing.
     if (unrouted := _route_refusal(row, path, cfg, verdict)) is not None:
         verdict, route_refused = unrouted, True
@@ -452,6 +476,7 @@ def plan(row: Row, args: dict[str, Any] | None = None, path: str | None = None,
         "address": row.address, "plane": row.product, "access": row.access, "tier": row.tier,
         "why": row.why, "untrusted": row.untrusted, "channel": row.channel,
         "allowed": verdict.allowed, "reason": verdict.reason, "needs": verdict.needs,
+        **({"refusal": verdict.detail["refusal"]} if verdict.detail.get("refusal") else {}),
         # Echoed as the receipt holds them: a secret-named argument fingerprinted, never raw; every other
         # value whole (the consent id binds the arguments as sent; the door's exit escapes a hidden character).
         "arguments": ledgered(args, None, _plan_rule(row)) if args else args,
@@ -567,7 +592,7 @@ def served_label(state: Any) -> str:
     an arm landing between the two can leave the label one state behind; the bytes asked about are still
     the bytes sent."""
     reason = str(state.reason)
-    if not state.enforced:
+    if not state.enforced or reason == arm.NO_PATTERN:      # nothing is paired: no arm or read-only token to name
         return "the served token"
     if state.armed:
         return "the served ticket, armed at plan time" if reason.startswith("a ticket") else \
@@ -880,9 +905,23 @@ def _live_state(row: Row, args: dict[str, Any], path: str | None, cfg: wire.Plan
             err = wire_error(exc)
             if err.get("status") == 404 and row.method == "DELETE":
                 return {"current": {"exists": False, "why": err}, "change": {}, "noop": True}
-            if row.creates:                    # a judged create: the record is not there yet (undo.toml)
-                return {"current": {"creates": True, "exists": False, "read_back": err},
-                        "change": {"creates": rawdoor.canonical(path)}, "noop": False}
+            refused = _credential_refused(exc)
+            # THE VERDICT KNOWS NOTHING OF THE CREDENTIAL (tier, arm, consent); this read is the one place the plan
+            # meets the vendor. A credential it refused is said here in words, never left as a bare status beside
+            # `allowed: true` (the PMG login refused 401 on the lab, 2026-12).
+            seen = (f"the plan did not see the target: {wire.login_words(exc) or _readback_why(exc)}"
+                    if refused else None)
+            if row.creates:
+                change = {"creates": rawdoor.canonical(path)}
+                if refused:                    # a 401 or 403, or a refused login, says nothing of the record
+                    return {"current": {"creates": True, "exists": None, "read_back": err,
+                                        "why": f"not known whether the record is there; {seen}"},
+                            "change": change, "noop": False}
+                # a judged create: the record is not there yet (undo.toml)
+                return {"current": {"creates": True, "exists": False, "read_back": err}, "change": change,
+                        "noop": False}
+            if refused:
+                return {"current": {"why": seen, "read_back": err}}
             return {"current": {"why": err}}
     data = whole_data(env)
     # ATTACKER-AUTHORED BYTES KEEP THEIR LABEL. The envelope says the twin is untrusted; a plan
@@ -1185,6 +1224,13 @@ def coerce_args(row: Row, args: dict[str, Any]) -> dict[str, Any]:
                     f"{row.address}: {rawdoor.plain(name)}="
                     f"{rawdoor.said(str(ledgered(value, name, row.secret)))} is not a valid {kind}"
                 ) from None
+        elif kind == "array" and (listed := _json_list(value)) is not None:
+            # A JSON ARRAY IN THE SHELL'S STRING IS THE ARRAY (#142 item 5). The shell has only strings;
+            # `command=["/usr/bin/id","-u"]` to a guest's agent exec reached PVE as one string and
+            # answered a bare 596, so a VM could be given a program name and nothing else. A container
+            # exec has read the same string as its argv since 0.44 (`shell.argv_for`). The published
+            # type decides, here, for every plane: a string parameter's `[` is its own text.
+            out[name] = listed
         elif kind == "array" and row.product == "pdm":
             # PDM TAKES A JSON BODY, AND AN ARRAY IS AN ARRAY. The shell door has only strings, so
             # `target-bridge=vmbr0:vmbr0` reached PDM as a scalar and PDM answered 400 "Expected
@@ -1195,6 +1241,24 @@ def coerce_args(row: Row, args: dict[str, Any]) -> dict[str, Any]:
         else:
             out[name] = value
     return out
+
+
+def _json_list(value: str) -> list[str] | None:
+    """A JSON array of strings written in a string (`["a","b"]`), as a list; anything else is None."""
+    if not value.lstrip().startswith("["):
+        return None
+    try:
+        got = json.loads(value)
+    except ValueError:
+        return None
+    return got if isinstance(got, list) and all(isinstance(i, str) for i in got) else None
+
+
+def takes_repeats(row: Row, name: str) -> bool:
+    """Whether this argument may be given more than once: the vendor publishes it as an array, or
+    publishes no such name (which `check_args` refuses by its own sentence, not as a repeat)."""
+    published = _published(row, name)
+    return published is None or row.params[published].get("type") == "array"
 
 
 def _names_it(value: Any) -> bool:
@@ -1227,6 +1291,52 @@ def _words_checked(words: str | None) -> None:
         rawdoor.check_input("words", words)
 
 
+ARGUMENT_VALUE = "argument-value"
+"""The plan's `refusal` when it was refused for a value outside what the vendor publishes: the caller's own
+mistake, told by this kind and never by the sentence."""
+
+
+class ArgumentRefused(ProximoError):
+    """A refusal that is the caller's own mistake in what it sent (a value outside what the vendor publishes),
+    not the spine's verdict on the call: the shell door says it as usage (3)."""
+
+
+def enum_refusal(row: Row, args: Mapping[str, Any]) -> str | None:
+    """The sentence for a value outside the vendor's own published `enum` for its parameter, else None.
+    Only where the vendor publishes an enum for that parameter in the build: no value is invented, no enum
+    is guessed. The published values are the vendor's schema, not data, so they are named whole. A number is
+    compared as the vendor reads it (an integer parameter's `04` is 4). A value that is not text or a number
+    (a boolean, a list) is left to the vendor. Reads the arguments alone: the plan and the call judge the same
+    way with no credential at all."""
+    for name, value in args.items():
+        published = _published(row, name)
+        spec = row.params[published] if published else {}
+        allowed = spec.get("enum")
+        if not isinstance(allowed, list) or isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            continue
+        sent = str(value)
+        if spec.get("type") in ("integer", "number") and isinstance(value, str):
+            try:
+                sent = str(int(value) if spec["type"] == "integer" else float(value))
+            except ValueError:
+                continue                    # not a number at all: `coerce_args` says so, in its own words
+        if sent not in (str(a) for a in allowed):
+            return (f"{row.address}: {rawdoor.plain(name)}="
+                    f"{rawdoor.said(str(ledgered(value, name, row.secret)))} is not one of the values the "
+                    f"vendor publishes for {rawdoor.plain(published or name)}: "
+                    + ", ".join(rawdoor.plain(str(a)) for a in allowed))
+    return None
+
+
+def _outside_the_published_values(row: Row, args: Mapping[str, Any], verdict: Verdict) -> Verdict:
+    """The plan's verdict, refused when a value is outside what the vendor publishes for its parameter (read or
+    mutation alike): arguments come before arm, the one thing the caller can fix without an operator."""
+    if (verdict.allowed or verdict.needs in ("arm", "consent")) and (outside := enum_refusal(row, args)):
+        return Verdict(False, outside, "arguments", consent_id=verdict.consent_id,
+                       detail={"refusal": ARGUMENT_VALUE})
+    return verdict
+
+
 def check_args(row: Row, args: dict[str, Any]) -> dict[str, Any]:
     """Validate args against the VENDOR's published parameter schema.
 
@@ -1240,6 +1350,8 @@ def check_args(row: Row, args: dict[str, Any]) -> dict[str, Any]:
         known = ", ".join(sorted(row.params)) or "none"
         shown = ", ".join(rawdoor.said_names(unknown))
         raise ProximoError(f"{row.address} does not publish {shown}. Published parameters: {known}")
+    if outside := enum_refusal(row, args):
+        raise ArgumentRefused(outside)
     supplied = set(args) | set(placeholders(row.path))
     missing = sorted(n for n, s in row.params.items()
                      if not s["optional"] and n not in supplied and "[n]" not in n)
@@ -1695,7 +1807,9 @@ def _read_back(row: Row, client: Any, called: str, ledger_cfg: Any, remote: str 
     """UNDO's read of the record BEFORE a mutation, taken BEFORE anything is spent: a read that fails
     refuses the call (no net, no risky act) with the grant and the rate slots untouched. None when this
     call takes no such read. A judged create's failed read-back is absence, as the vendor said it
-    (undo.toml): the record the path names is not there yet, and the restore is its DELETE. Not proof:
+    (undo.toml): the record the path names is not there yet, and the restore is its DELETE. Except a read the
+    vendor refused the CREDENTIAL (401, 403, a refused login): that says nothing of the record, so it refuses the
+    call like any other mutation's failed read-back (`_credential_refused`). Not proof:
     a read can fail over a record that IS there, so the restore sends the DELETE only when the ledger
     shows this create landed (the vendor refuses a duplicate). Any other address keeps the rule."""
     twin = _readback_twin(row, view, nested)
@@ -1707,7 +1821,7 @@ def _read_back(row: Row, client: Any, called: str, ledger_cfg: Any, remote: str 
         # A REFUSED LOGIN is said as every door says one (`wire.login_words`): no read went out, and no call; the error
         # is raised as it came, so its class and exit are the twinless call's. Never taken for a create's absence.
         login = wire.login_words(exc)
-        if not row.creates or login:
+        if not row.creates or login or _credential_refused(exc):
             reason = login or (f"undo unavailable: the read-back {twin.address} the vendor publishes could "
                                f"not be taken ({_readback_why(exc)}); the mutation was not run")
             said = wire.vendor_said(exc)
@@ -1728,6 +1842,14 @@ def _read_back(row: Row, client: Any, called: str, ledger_cfg: Any, remote: str 
                 called=called, remote=remote)
         raise ProximoError(reason)
     return {"before": before}
+
+
+def _credential_refused(exc: BaseException) -> bool:
+    """Whether a failed read is the vendor refusing the CREDENTIAL, not the record: a 401 or 403, or a refused ticket
+    login. Such a read says nothing of the record, so a judged create never takes it for absence (undo.toml): not
+    known is not absent. Any other failure (a 404, PVE's 500 for "does not exist") is still the vendor's word on the
+    record, and a timeout or a connection error stays as it was."""
+    return wire.login_words(exc) is not None or wire_error(exc).get("status") in (401, 403)
 
 
 def _readback_why(exc: BaseException) -> str:
@@ -1835,7 +1957,10 @@ def _wire_failed(row: Row, tier: str | None, called: str, args: Mapping[str, Any
                              **({"restores": restores} if restores else {}), "delivery": delivery,
                              **wire_error(exc)},
                      called=called, remote=remote)
-    if delivery == "unknown" and not isinstance(exc, ProximoError):
+    if delivery == "unknown" and (row.wire == "ssh" or not isinstance(exc, ProximoError)):
+        # The ssh lane's own words for a command that may have run (a timeout, a session lost after it started, no
+        # marker back) are a ProximoError the lane left unmarked; one that provably started nothing is marked
+        # `never-sent` and never gets here.
         # SENT, AND NO STATUS CAME BACK: the vendor may have taken it. Never "failed", never "unreachable"; a safety
         # snapshot taken first is named too, and the class stays what it is without one.
         look = f"read {undo['read']}" if isinstance(undo.get("read"), str) else "read the target"
@@ -2672,7 +2797,10 @@ def _envelope(row: Row, called: str, data: Any, fields: str | None = None,
     # THE VENDOR'S OWN TEXT, beside data no door can write (a number it spelled `inf` or `nan`): never when the answer
     # held a value withheld above (None says it is not shown; False, that it repeats a key), never once projection or
     # the fence left no such number.
-    spelled = {unwritable.TEXT: None if withheld else text} if text is not None and not rawdoor.finite(data) else {}
+    # The text is the vendor's own words, so it stands as sent but for what every sentence is held to: a literal the
+    # operator registered, and a URL's password, are withheld in it (`redact`).
+    shown = redact(text) if isinstance(text, str) else text
+    spelled = {unwritable.TEXT: None if withheld else shown} if text is not None and not rawdoor.finite(data) else {}
     return {
         "address": row.address,
         "plane": row.product,
@@ -2842,6 +2970,8 @@ def project(data: Any, fields: str | None, *, record: bool = True, named: bool =
     want = [f.strip() for f in fields.split(",") if f.strip()]
     if not want:
         raise ProximoError("fields: give names ('a,b'), 'all', or leave it out for the whole rows")
+    if not data:
+        return data         # no rows is an answer (#142 item 26): the empty list, not a refusal
     if not records:
         raise ProximoError("fields: the rows are not records, there is nothing to project")
     have = {k for r in records for k in r}

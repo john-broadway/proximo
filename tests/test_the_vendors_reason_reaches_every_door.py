@@ -243,8 +243,13 @@ def _door(door: str, kind: str, loop: _Vendor, tmp_path) -> dict[str, Any]:
             "ledger": os.environ["PROXIMO_AUDIT_LOG"]}
 
 
-#: what each door's exit says for a vendor's error status, as at the start: the shell 4, REST 502
+#: what each door's exit says for a vendor's error status: the shell 4; REST the caller's own 400 when the vendor
+#: said 400 (the request was bad), else 502 (see `_exit_for`)
 EXIT = {"shell": 4, "rest": 502}
+
+
+def _exit_for(door: str, status: int) -> int:
+    return 400 if door == "rest" and status == 400 else EXIT[door]
 
 
 @pytest.fixture
@@ -288,7 +293,7 @@ def test_every_door_hands_the_vendors_reason(name, door, loopback, tmp_path):
     assert got["facts"] == {"code": "vendor_error", "ran": False, "status": answer["status"], "message": message,
                             "errors": errors}, got["facts"]
     if door in EXIT:
-        assert got["exit"] == EXIT[door], (got["exit"], said)
+        assert got["exit"] == _exit_for(door, answer["status"]), (got["exit"], said)
     assert loop.writes == (kind == "put")
     # the ledger's facts, as at the start: the error row names the type, the status, and that the vendor answered
     row = _error_rows(got["ledger"])[-1]["detail"]
@@ -402,7 +407,7 @@ def test_a_reason_that_cannot_be_read_still_says_did_not_run(body, kind, door, l
     assert facts["status"] == 400 and facts["message"] is None and facts["errors"] == {}, facts
     assert isinstance(facts["unread"], str) and facts["unread"], facts
     if door in EXIT:
-        assert got["exit"] == EXIT[door], (got["exit"], said)
+        assert got["exit"] == _exit_for(door, answer["status"]), (got["exit"], said)
     assert loop.writes == (kind == "put")
     row = _error_rows(got["ledger"])[-1]["detail"]
     assert row["status"] == 400, row

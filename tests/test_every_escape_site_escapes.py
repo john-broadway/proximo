@@ -2,10 +2,10 @@
 
 The sites driven here are refusals and errors (the MCP door's, the A2A door's, the validation sentence), a
 caller's own bytes said back (a called path, a plan's change values, a fields refusal), and the sites named
-below (a diagnosis's flags, a consult's guest names as each door writes them, an undo rollback's path, the mcp
-1.x branch's unknown tool). Each is driven with a right-to-left override, a tag character and an ANSI escape,
-and its output is searched for the raw character. These tests make no claim about the vendor's data in an
-answer; that is driven at the doors' exits in `test_hidden_characters_in_vendor_data.py`.
+below (a diagnosis's flags, a consult's guest names as each door writes them, an undo rollback's path).
+Each is driven with a right-to-left override, a tag character and an ANSI escape, and its output is searched for
+the raw character. These tests make no claim about the vendor's data in an answer; that is driven at the doors'
+exits in `test_hidden_characters_in_vendor_data.py`.
 """
 from __future__ import annotations
 
@@ -88,25 +88,6 @@ def test_the_mcp_door_escapes_any_other_tool_error(monkeypatch, ch):
     monkeypatch.setattr(engine, "execute", fail)
     text = _mcp_error("proximo_read", {"plane": "pve", "path": "/version"})
     assert "one" in text and not _raw(text, ch)
-
-
-@pytest.mark.parametrize("ch", HIDDEN.values(), ids=HIDDEN.keys())
-def test_the_mcp_1x_branch_escapes_an_unknown_tools_name(monkeypatch, ch):
-    """Only one SDK major is installed per run, so the 1.x branch is driven over a stand-in for its SDK base
-    (the two attributes the branch reads): the branch's own refusal of a name it does not have is what runs."""
-    from types import SimpleNamespace
-
-    from proximo.core.doors import mcpcompat
-
-    class Base:
-        def __init__(self, name, instructions=None):
-            self._mcp_server = SimpleNamespace()
-            self._tool_manager = SimpleNamespace(_tools={})
-    monkeypatch.setattr(mcpcompat, "MCP_MAJOR", 1)
-    monkeypatch.setattr(mcpcompat, "ServerClass", Base)
-    with pytest.raises(Exception, match="Unknown tool") as e:
-        asyncio.run(mcpcompat.make_server("t", "0").call_tool(f"bad{ch}tool", {}))
-    assert "tool" in str(e.value) and not _raw(str(e.value), ch)
 
 
 @pytest.mark.parametrize("ch", HIDDEN.values(), ids=HIDDEN.keys())

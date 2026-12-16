@@ -230,6 +230,35 @@ def test_a_failed_read_names_the_type_and_the_status_never_the_message(armed_pla
     assert [(r["action"], r["outcome"]) for r in _rows()] == [("core.error", "error")]   # the read's failure, receipted
 
 
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_plan_whose_read_the_credential_was_refused_says_the_credential_is_not_good_in_words(
+        armed_plane, monkeypatch, status):
+    """`allowed` is the governance verdict (tier, arm, consent): it knows nothing of the credential. The plan's own
+    read of the target is the one place it meets the vendor, so when the vendor refuses the token there the plan
+    says so in words (it was a bare `{error, status}` under `current.why`, beside `allowed: true`)."""
+    monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(fail=_http(status)))
+    row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
+    out = engine.plan(row, {"memory": "4096"}, CONFIG, cfg=armed_plane)
+    current = out["current"]
+    assert out["allowed"] is True and "change" not in out                       # the verdict stands, unchanged
+    assert current["read_back"] == {"error": "HTTPStatusError", "status": status}, current
+    assert isinstance(current["why"], str) and str(status) in current["why"], current
+    assert "the plan did not see the target" in current["why"], current
+    assert "pve.invalid" not in json.dumps(out)
+
+
+def test_a_plan_whose_ticket_login_was_refused_says_so_in_words(armed_plane, monkeypatch):
+    """PMG: the lab's write user was refused 401 at login and the plan said `allowed: true` with only the number."""
+    err = _http(401)
+    vars(err)[wire.LOGIN_REFUSED] = {"status": 401, "again": False}
+    monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(fail=err))
+    row = _tiered("pve", "PUT", "/nodes/{node}/qemu/{vmid}/config")
+    current = engine.plan(row, {"memory": "4096"}, CONFIG, cfg=armed_plane)["current"]
+    assert "the plan did not see the target" in current["why"], current
+    assert "the vendor refused the login with HTTP 401" in current["why"], current
+    assert current["read_back"]["status"] == 401, current
+
+
 def test_a_create_is_not_a_diff_but_says_whether_the_id_exists(armed_plane, monkeypatch):
     listing = [{"vmid": 100, "name": "a", "status": "running"}, {"vmid": 101, "name": "web", "status": "stopped"}]
     monkeypatch.setattr(engine, "_client", lambda product, c=None: Twin(listing))

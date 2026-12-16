@@ -28,7 +28,7 @@ from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 from proximo.core.doors import mcp as door  # noqa: E402
 from proximo.core.doors import mcphttp as face  # noqa: E402
 from proximo.core.doors.mcpcompat import result_is_error  # noqa: E402
-from proximo.core.engine import principal  # noqa: E402
+from proximo.core.engine import instructions, principal  # noqa: E402
 
 BASE = "http://localhost"
 SIX = ["audit_entries", "audit_verify", "proximo_call", "proximo_find", "proximo_plan", "proximo_read"]
@@ -109,7 +109,7 @@ async def test_the_operators_instructions_ride_the_network_initialize(env, monke
         async with streamable_http_client(f"{BASE}/mcp", http_client=hx) as streams:
             async with ClientSession(streams[0], streams[1]) as session:
                 init = await session.initialize()
-    assert init.instructions == "Every call names a target.\n"
+    assert init.instructions == instructions.served("Every call names a target.\n")
 
 
 async def test_the_bearer_is_the_shared_perimeter(env):

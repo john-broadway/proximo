@@ -29,11 +29,8 @@ def _call(server, name, args):
     """One in-process tools/call, normalised to the tool's own return value."""
     result = asyncio.run(server.call_tool(name, args))
     out = mcpcompat.in_process_result(result)
-    if isinstance(out, tuple):          # 1.x: (content_blocks, structured)
-        blocks, structured = out
-        return structured if structured else json.loads(blocks[0].text)
     if isinstance(out, dict):
-        return out.get("result", out)   # 2.x wraps a non-dict return as {"result": ...}
+        return out.get("result", out)   # a non-dict return is wrapped as {"result": ...}
     return json.loads(out[0].text)
 
 
@@ -52,10 +49,9 @@ def test_the_six_tools_and_their_hints(server):
     tools = server._tool_manager._tools
     assert sorted(tools) == ["audit_entries", "audit_verify", "proximo_call", "proximo_find",
                              "proximo_plan", "proximo_read"]
-    if mcpcompat.TOOL_SUPPORTS_ANNOTATIONS:
-        hints = {n: mcpcompat.annotations_read_only(t.annotations) for n, t in tools.items()}
-        assert hints == {"audit_entries": True, "audit_verify": True, "proximo_call": False,
-                         "proximo_find": True, "proximo_plan": True, "proximo_read": True}
+    hints = {n: mcpcompat.annotations_read_only(t.annotations) for n, t in tools.items()}
+    assert hints == {"audit_entries": True, "audit_verify": True, "proximo_call": False,
+                     "proximo_find": True, "proximo_plan": True, "proximo_read": True}
 
 
 def test_the_input_schemas_are_pinned(server):
@@ -100,10 +96,7 @@ def test_a_refusal_reaches_the_client_as_its_own_words(server):
     """Unconfigured estate: proximo_read must say so in the door's words, never a traceback and
     never the SDK's bare tool name. Planted control: with the seam's call_tool override
     disabled, this assertion sees 'Error executing tool proximo_read' and nothing else."""
-    # Both majors raise in-process: 2.x the door's own ToolError, 1.x the SDK's ToolError wrapping
-    # the door's words ("Error executing tool proximo_read: pve is not configured ..."). The 1.x
-    # branch used to expect a returned result and had never run: the public 1.x leg first met the
-    # core on the 0.45.0 staging sha (2026-10-19) and failed here.
+    # In-process the door raises its own ToolError, carrying the door's words.
     with pytest.raises(mcpcompat.ToolError) as e:
         asyncio.run(server.call_tool("proximo_read", {"plane": "pve", "path": "/nodes/x/status"}))
     text = str(e.value)
@@ -141,8 +134,6 @@ def test_the_doors_receipt_and_a_direct_ledger_row_verify_as_one_chain(server, t
 
 
 def test_the_unknown_tool_pointer_names_the_doors_own_tools(server):
-    if mcpcompat.MCP_MAJOR != 2:
-        pytest.skip("the in-process unknown-tool pointer is the 2.x seam; 1.x raises the SDK's ToolError")
     with pytest.raises(ProximoError, match="proximo_plan"):
         asyncio.run(server.call_tool("pve_vm_start", {}))
 
@@ -196,8 +187,8 @@ def test_the_engine_is_what_the_door_calls():
 # --- the second review round, pinned ---------------------------------------------------------
 
 def test_a_vendor_error_reaches_the_client_without_the_estates_address(server, monkeypatch, tmp_path):
-    """httpx names host, port and path in its message. On 1.x that reached the client verbatim;
-    on 2.x it became a bare tool name. Now it is the door's words with the locators stripped."""
+    """httpx names host, port and path in its message. The SDK would turn that
+    into a bare tool name. Now it is the door's words with the locators stripped."""
     tok = tmp_path / "tok"
     tok.write_text("user@pam!t=s\n")
     tok.chmod(0o600)

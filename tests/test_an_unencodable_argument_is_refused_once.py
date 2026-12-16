@@ -1,9 +1,9 @@
 """Text that cannot be encoded as UTF-8 (a lone surrogate) can never reach the vendor, so the core refuses it where
 it takes a call, for a plan and a call alike, before anything is built, ledgered or sent. One sentence, Proximo's
 own, naming the argument by its name and never the value, wherever the core is the first to see it: the MCP tool
-(the call the stdio door serves), REST, and MCP over HTTP on the SDK's major 1. Elsewhere something earlier refuses
+(the call the stdio door serves) and REST. Elsewhere something earlier refuses
 it, and these tests hold that too, with nothing sent and nothing written: the shell checks its argv first (exit 3,
-its own sentence); MCP over HTTP on major 2 and A2A parse the frame in their SDK, which refuses the escape.
+its own sentence); MCP over HTTP and A2A parse the frame in their SDK, which refuses the escape.
 """
 from __future__ import annotations
 
@@ -171,26 +171,13 @@ async def _mcp_raw_call(tool: str, args: dict[str, Any]) -> httpx.Response:
 
 @pytest.mark.parametrize("case", CASES, ids=CASES)
 def test_mcp_over_http_refuses_it_before_the_core_with_nothing_sent_and_nothing_written(vendor, case):
-    """What each major of the MCP SDK truly does with the escape of a lone surrogate. Major 2 parses the frame
-    (pydantic's JSON) before our tool runs and refuses it: the answer is JSON-RPC's own `Parse error`, and the
-    core's sentence never runs. Major 1 hands a value to the tool, and the core refuses it with its own sentence, as
-    a tool error; an argument NAME holding one it refuses itself, with JSON-RPC's `Invalid params`. Either way
-    nothing is sent and nothing is written."""
+    """What the MCP SDK truly does with the escape of a lone surrogate: it parses the frame (pydantic's JSON)
+    before our tool runs and refuses it. The answer is JSON-RPC's own `Parse error`, and the core's sentence never
+    runs. Nothing is sent and nothing is written."""
     pytest.importorskip("starlette", reason="the [mcp-http] extra is not installed")
-    from proximo.core.doors import mcpcompat
     tool, args = _tool(CASES[case][0])
     r = asyncio.run(_mcp_raw_call(tool, args))
-    if mcpcompat.MCP_MAJOR == 2:
-        assert r.status_code == 400 and r.json()["error"]["code"] == -32700, r.text[:400]
-    else:
-        (line,) = [x for x in r.text.splitlines() if x.startswith("data: ")] or [f"data: {r.text}"]
-        frame = json.loads(line[len("data: "):])
-        assert r.status_code == 200, r.text[:400]
-        if case == "plan, a name":
-            assert frame["error"]["code"] == -32602, r.text[:400]
-        else:
-            assert frame["result"]["isError"] is True, r.text[:400]
-            assert "cannot be encoded as UTF-8" in frame["result"]["content"][0]["text"], r.text[:400]
+    assert r.status_code == 400 and r.json()["error"]["code"] == -32700, r.text[:400]
     assert "\ud800" not in r.text and vendor.requests == [] and _ledger_rows() == []
 
 

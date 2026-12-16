@@ -281,7 +281,7 @@ code = mcp.main([])
 time.sleep(0.5)
 stop.set()
 writer.join()
-with open(os.path.join(d, "said.json"), "w") as f:      # not stdout: mcp 1's stdio server closes it on return
+with open(os.path.join(d, "said.json"), "w") as f:      # not stdout: the SDK's stdio server may close it on return
     json.dump({"code": code, "refused": refused}, f)
 '''
 

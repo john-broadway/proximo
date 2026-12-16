@@ -562,3 +562,46 @@ def test_the_internal_reach_tool_is_stripped_by_path_and_the_core_reach_grant_pu
                                           "src/proximo/core/engine/reach.py", "tests/test_reach_grant.py"])
     assert stripped == ["scripts/reach.py", "tests/test_reach.py"]
     assert kept == ["src/proximo/core/engine/reach.py", "tests/test_reach_grant.py"]
+
+
+# --- hidden characters: bidi controls and invisible characters in a shipped file ---
+
+_HIDDEN = ["\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069",
+           "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u2060", "\u00ad", "\u061c", "\u180e", "\ufeff"]
+
+
+@pytest.mark.parametrize("ch", _HIDDEN, ids=[f"U+{ord(c):04X}" for c in _HIDDEN])
+def test_a_hidden_character_in_a_shipped_file_is_a_finding(ch):
+    found = rla.scan_text("src/x.py", f"admin = 'user{ch}name'\n")
+    assert [(f.kind, f.line) for f in found] == [("hidden-character", 1)], found
+    assert ch not in found[0].match and f"U+{ord(ch):04X}" in found[0].match     # the finding is itself readable
+
+
+def test_a_byte_order_mark_at_the_start_of_a_file_is_not_hidden_but_one_anywhere_else_is():
+    assert rla.scan_text("a.txt", "\ufeffplain\n") == []
+    assert [f.line for f in rla.scan_text("a.txt", "plain\n\ufeffmore\n")] == [2]
+    assert [f.line for f in rla.scan_text("a.txt", "\ufeff\ufeffplain\n")] == [1]        # a second one is not a BOM
+
+
+def test_ordinary_text_with_emoji_and_accents_is_not_hidden():
+    assert rla.scan_text("README.md", "café \U0001F9E1 — naïve\n") == []
+
+
+def test_a_hidden_character_is_found_in_a_gzipped_record_and_the_audit_fails():
+    import gzip
+    blob = gzip.compress(('{"a": "x' + "\u202e" + 'y"}').encode())
+    found = rla.scan_binary("src/proximo/core/vendor/proximo.json.gz", blob)
+    assert any(f.kind.startswith("hidden-character") for f in found), found
+    res = rla.audit_files({"src/proximo/x.py": "a = 1  # \u202e\n"})
+    assert not res.ok and res.findings[0].kind == "hidden-character"
+
+
+def test_a_binary_is_not_flagged_for_the_bytes_that_decode_to_hidden_characters():
+    assert [f for f in rla.scan_binary("docs/brand/x.png", b"\xc2\xad\x20\x0b\x20\x2e\x20") if "hidden" in f.kind] == []
+
+
+def test_the_allow_marker_never_covers_a_hidden_character():
+    line = "a = 1  # leak-audit: allow " + "\u202e" + "\n"
+    found = rla.scan_text("src/x.py", line)
+    assert [(f.kind, f.match) for f in found] == [("hidden-character", "U+202E")], found
+    assert not rla.audit_files({"src/proximo/x.py": line}).ok

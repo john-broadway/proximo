@@ -5,7 +5,7 @@ Extracted from release-pypi.yml's inline verify step (2026-08-20; every check pr
 seam rerouted — see the floor note below) so two workflows run ONE verifier instead of
 drifting copies:
 
-- release-pypi.yml `verify-pypi`: after a publish, both mcp majors, pinned per leg.
+- release-pypi.yml `verify-pypi`: after a publish, the just-published wheel.
 - pypi-smoke.yml (daily): the published wheel fresh-resolved from PyPI — the path an adopter's
   bare `uvx proximo-proxmox` takes, which between releases nothing else exercised (the residual
   named by the 2026-08-20 external report; the mcp 2.0.0 class bit two repos in August).
@@ -15,11 +15,10 @@ Runs INSIDE the venv holding the install (it imports the mcp client): invoke it 
 
 Env contract:
 - PROXIMO_SMOKE_VERSION (required): the version the installed server must report ("v" prefix ok).
-- PROXIMO_SMOKE_MCP_MAJOR (optional): "1"/"2" — assert the venv's mcp pin HELD (an unpinned
-  resolve following PyPI's whim is exactly how the v0.33.0 run broke). Unset = no pin to hold
-  (the daily adopter leg is deliberately unpinned); the resolved major is printed either way.
-  The dual-major serverInfo seam comes from the INSTALLED package's own _mcpcompat helper,
-  never spelled here — the seam guard bans per-major reads outside that module, scripts too.
+
+The resolved mcp version is printed. (Proximo's own metadata requires mcp 2.x.)
+The serverInfo read comes from the INSTALLED package's own _mcpcompat helper,
+never spelled here — the seam guard bans per-major reads outside that module, scripts too.
 
 Failures are explicit sys.exit calls, never assert: this runs as an ops verifier, and an
 assert vanishes under `python -O` — a check that can be optimized away is not a check.
@@ -37,7 +36,7 @@ import tempfile
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-# FLOOR: the seam module entered the wheel at 0.33.0 (the dual-major port). The inline
+# FLOOR: the seam module entered the wheel at 0.33.0. The inline
 # original spelled the per-major serverInfo read itself and could verify any wheel; routing
 # through the installed package's seam trades that for one source of truth, so a verify-only
 # dispatch of a pre-0.33.0 version fails HERE, by name, not three steps later on a bare
@@ -55,11 +54,6 @@ def fail(msg: str) -> None:
 
 want = os.environ["PROXIMO_SMOKE_VERSION"].lstrip("v")
 resolved = importlib.metadata.version("mcp")
-pin = os.environ.get("PROXIMO_SMOKE_MCP_MAJOR")
-if pin and int(resolved.split(".")[0]) != int(pin):
-    # The leg's pin must have held — an unpinned resolve following PyPI's whim is exactly
-    # how the v0.33.0 run broke.
-    fail(f"venv resolved mcp {resolved}, leg pins major {pin}")
 
 # The server binary installed beside this interpreter — works for any venv layout.
 proximo_bin = os.path.join(os.path.dirname(sys.executable), "proximo")

@@ -237,10 +237,47 @@ TWICE = b'{"data":{"cipassword":"repeated key marker"},"data":{"v":inf}}'
 NESTED = b'{"data":{"v":inf,"x":{"v":1,"data":2}}}'
 
 
+def _objects(n: int) -> bytes:
+    return b'{"data":[' + b'{"a":inf,"b":1,"c":"x"},' * n + b'{"a":1,"a":2}]}'
+
+
+def _work(n: int) -> tuple[int, float]:
+    """What reading `n` objects COSTS, not how long it took on a busy box: the calls the read made (Python's and C's:
+    a repeated-key check that looks back over the objects before it calls once more for each) and the CPU seconds
+    this thread spent (a quadratic step inside one C call shows in neither a call count nor a clock on the wall)."""
+    import sys
+    import time
+
+    import httpx
+
+    from proximo.core.vendor import wire
+    response = httpx.Response(200, content=_objects(n))
+    calls = [0]
+
+    def count(frame, event, arg):
+        if event in ("call", "c_call"):
+            calls[0] += 1
+    cpu = time.thread_time()
+    sys.setprofile(count)
+    try:
+        got = wire._read_answer(response)
+    finally:
+        sys.setprofile(None)
+    spent = time.thread_time() - cpu
+    assert isinstance(got, dict) and len(got["data"]) == n + 1 and got["data"][-1] == {"a": 2}, type(got)
+    return calls[0], spent
+
+
 def test_many_objects_are_read_for_a_repeated_key_in_linear_time():
-    got, seconds = _read(b'{"data":[' + b'{"a":inf,"b":1,"c":"x"},' * 200_000 + b'{"a":1,"a":2}]}')
-    assert isinstance(got, dict) and len(got["data"]) == 200_001 and got["data"][-1] == {"a": 2}, type(got)
-    assert seconds < 2, seconds
+    """Four times the objects cost about four times the work: the calls (counted, exact) and the CPU time (the least
+    of three tries each, so a stall in one is not the answer). Quadratic work is sixteen times, far past the bounds."""
+    calls_small, _ = _work(1_000)
+    calls_large, _ = _work(4_000)
+    assert calls_large < 4.4 * calls_small, (calls_small, calls_large)
+    small, large = 5_000, 20_000
+    cpu_small = min(_work(small)[1] for _ in range(3))
+    cpu_large = min(_work(large)[1] for _ in range(3))
+    assert cpu_large < 9 * max(cpu_small, 0.001), (cpu_small, cpu_large)
 
 
 @pytest.mark.parametrize("door", DOORS)

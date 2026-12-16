@@ -491,3 +491,44 @@ def test_an_advisory_consent_box_says_so_in_the_health_report(box, monkeypatch, 
     r = _report()
     assert r["pillars"]["CONSENT"]["advisory"] is True
     assert any("advisory" in f and "speed bump" in f for f in r["flags"]), r["flags"]
+
+
+# --- the arm and the ssh target, as the engine enforces them ---------------------------------------
+
+@pytest.fixture
+def bare(monkeypatch, tmp_path):
+    """The real arm gate (the shared fixture patches it): a box with a token and NO arm pattern."""
+    keep = ("PROXIMO_AUDIT_LOG", "PROXIMO_ENV_FILE")
+    for var in [v for v in os.environ if v.startswith("PROXIMO_") and v not in keep]:   # keep: PROXIMO_ENV_FILE
+        monkeypatch.delenv(var)
+    tok = tmp_path / "token"
+    tok.write_text("secret-token")
+    os.chmod(tok, 0o600)
+    monkeypatch.setenv("PROXIMO_API_BASE_URL", "https://pve.invalid:8006/api2/json")
+    monkeypatch.setenv("PROXIMO_TOKEN_PATH", str(tok))
+    w = Wire()
+    monkeypatch.setattr(engine, "_client", lambda product, c=None: w)
+    return w
+
+
+def test_doctor_says_the_arm_is_enforced_when_none_is_configured_for_the_engine_refuses_every_mutation(bare, capsys):
+    """No arm pattern means NO mutation runs (`engine.verdict` refuses on `not armed`): doctor must not say
+    `enforced: false` of a gate that is refusing."""
+    arm_says = _report()["planes"]["pve"]["arm"]
+    assert arm_says["enforced"] is True and arm_says["armed"] is False
+    assert cli.main(["pve", "POST", "/pools", "poolid=x", "--confirm"]) == 2     # the same gate, refusing
+    assert "not armed" in capsys.readouterr().err
+
+
+def test_doctor_shows_where_an_exec_lands(box, monkeypatch):
+    """The configured ssh destination, as configured (never a key: the target is a destination, not a credential)."""
+    assert _report()["pillars"]["DIAGNOSE"]["ssh_target"] is None
+    monkeypatch.setenv("PROXIMO_SSH_TARGET", "root@pve-lab")
+    d = _report()["pillars"]["DIAGNOSE"]
+    assert d["ssh_target"] == "root@pve-lab" and d["ssh_target_configured"] is True
+
+
+def test_doctor_does_not_echo_an_ssh_target_that_is_not_a_destination(box, monkeypatch):
+    monkeypatch.setenv("PROXIMO_SSH_TARGET", "-oProxyCommand=" + MARK)
+    d = _report()["pillars"]["DIAGNOSE"]
+    assert d["ssh_target"] == "not an ssh destination" and MARK not in json.dumps(_report())

@@ -2,7 +2,8 @@
 
 The full governed tool surface as plain HTTP, for the apps/dashboards/no-code clients (Open WebUI
 and the like) that speak REST, not MCP: ``POST /tools/{name}`` with a JSON body of arguments,
-discoverable via a generated ``GET /openapi.json``, plus ``GET /healthz``. Every call routes through
+discoverable via a generated ``GET /openapi.json`` (behind the bearer when one is set: it lists every path), plus
+``GET /healthz``. Every call routes through
 the caller's ``dispatch`` (0.44: ``governed.Dispatch``; the core door: its own), the same spine path
 (PLAN-by-default, PROVE, UNDO, the gates, the Proxmox token scope) an MCP client takes. No
 transport-local curation, no second mutate path: the surface and its safety are the core's, uniform
@@ -27,7 +28,6 @@ from proximo.core.engine import rawdoor, unwritable
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 41242  # A2A is 41241; the HTTP face sits beside it
 _TOKEN_FILE_ENV = "PROXIMO_HTTP_TOKEN_FILE"  # noqa: S105 -- env var NAME, not a secret value
-_TOOLS_PREFIX = "/tools/"
 _WORDS = ("/instructions", "/runbooks")     # the operator's words: protected like the tools
 
 
@@ -61,8 +61,8 @@ def build_openapi(tools: list[Any], *, secured: bool = False,
     """Build the OpenAPI 3.1 document from the governed tool surface (pure — no I/O).
 
     One ``POST /tools/{name}`` per tool; the request body schema IS the tool's MCP input schema
-    (already JSON Schema; read through ``core.mcpcompat.tool_input_schema``, since the field is
-    spelled per mcp major). ``secured=True`` declares the bearer scheme globally so clients know to
+    (already JSON Schema; read through ``core.mcpcompat.tool_input_schema``, since the SDK
+    owns the field's spelling). ``secured=True`` declares the bearer scheme globally so clients know to
     authenticate before they hit a 401. ``description`` is the document's own sentence: the
     0.44 surface's when ``_DESCRIPTION`` is taken, the core door's when it serves the six core tools.
     """
@@ -130,6 +130,12 @@ def _audit_rejection(tool_name: str | None, reason: str, record) -> None:
         warnings.warn(f"HTTP rejection audit failed to record: {type(exc).__name__}", stacklevel=2)
 
 
+def _refusal_status(facts: dict, status: int) -> int:
+    """The vendor said the request was bad (its HTTP 400): the caller's 400, with the vendor's own reason as the facts.
+    Any other refusal keeps `status`."""
+    return 400 if facts.get("status") == 400 else status
+
+
 def build_app(url: str | None = None, *, token: str | None = None,
               allowed_hosts: list[str] | None = None, dispatch, record,
               description: str = _DESCRIPTION, words=None):
@@ -157,7 +163,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
                With no token the routes do not exist (404). With a token and nothing to serve they
                answer the app's own 404, so the one change on the wire is that these three paths
                are 401 without the bearer. They are never in ``/openapi.json``:
-               the open document does not say whether an operator has words.
+               the document does not say whether an operator has words.
     """
     import json as _json  # noqa: PLC0415
 
@@ -167,7 +173,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
     from starlette.routing import Route  # noqa: PLC0415
 
     from ..doors.dispatch import DispatchError  # noqa: PLC0415
-    from .guard import guard_middleware, require_auth_for_public  # noqa: PLC0415
+    from .guard import everything_but, guard_middleware, require_auth_for_public  # noqa: PLC0415
 
     class _Answer(JSONResponse):
         """A tool's answer as `JSONResponse` writes it, through the one serialiser at a door's exit
@@ -201,7 +207,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
         (`unwritable.shape`) as fields beside the sentence. A 5xx here is what a retrying client sends again. The
         vendor's error status (`ran` false: it did not run) keeps its own `status`, its reason as the facts."""
         return _Answer({"error": message, "code": unwritable.code_of(facts), **facts},
-                       status_code=status if facts.get("ran") is False else 200)
+                       status_code=_refusal_status(facts, status) if facts.get("ran") is False else 200)
 
     async def _tool(request):
         name = request.path_params["tool_name"]
@@ -264,8 +270,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
     middleware = guard_middleware(
         url, face="HTTP", token=token,
         # the words' paths and everything under them, so a trailing slash meets the bearer before the router
-        protect=lambda path: (path.startswith(_TOOLS_PREFIX)
-                              or any(path == w or path.startswith(w + "/") for w in _WORDS)),
+        protect=everything_but("/healthz"),     # all else, known or not, meets the bearer: the document lists them
         unauthorized_body={"error": "unauthorized"},
         allowed_hosts=allowed_hosts, record=record,
     )

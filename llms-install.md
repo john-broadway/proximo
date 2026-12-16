@@ -10,7 +10,7 @@ credentials exist: the door starts and serves its tool surface with no configura
 
 ## 1. Prerequisites
 
-- Python 3.12+ available as `python3`, OR the `uv` tool (preferred — `uvx` runs the
+- Python 3.13+ available as `python3`, OR the `uv` tool (preferred — `uvx` runs the
   server with zero install).
 - Network access to the user's Proxmox VE host on port 8006 (only needed at call time,
   not at setup time).

@@ -778,7 +778,7 @@ M = [
     ('M230-REST-NO-TOKEN-NO-WORDS-ROUTES', RS,
      '    if token and text is not None:\n', '    if text is not None:\n'),
     ('M231-REST-THE-WORDS-ARE-BEHIND-THE-BEARER', RS,
-     'or any(path == w or path.startswith(w + "/") for w in _WORDS)),', 'or False),'),
+     'everything_but("/healthz")', 'everything_but("/healthz", *_WORDS)'),
     # The operator's words on the A2A door: the extended card, and a runbook by its skill.
     ('M234-A2A-EVERY-DOOR-WITH-A-TOKEN-SAYS-AN-EXTENDED-CARD-EXISTS', AC,
      '        card.capabilities.extended_agent_card = True\n', ''),

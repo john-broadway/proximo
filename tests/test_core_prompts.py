@@ -22,7 +22,6 @@ import pytest
 pytest.importorskip("mcp", reason="the SDK is not installed")
 
 from proximo.core.doors import mcp as door  # noqa: E402
-from proximo.core.doors import mcpcompat  # noqa: E402
 from proximo.core.engine import engine, ledger, prompts  # noqa: E402
 
 EXPECTED = {"safe_migration", "diagnose_cluster", "provision_container", "safe_backup", "review_receipts"}
@@ -275,7 +274,7 @@ def test_the_prompts_ride_the_network_door_and_the_tools_stay_six(tmp_path, monk
 
     tools, listed, text = asyncio.run(drive())
     assert len(tools) == 6 and listed == sorted(EXPECTED)
-    assert "pve1" in text and mcpcompat.MCP_MAJOR in (1, 2)
+    assert "pve1" in text
 
 
 @pytest.mark.parametrize("name", MUTATING)

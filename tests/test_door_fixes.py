@@ -639,7 +639,7 @@ def test_a_choose_answer_is_returned_not_acted_on(monkeypatch, cfg):
     assert door.plan("pve", "GET", "cluster thing") == answer
 
 
-# --- 7. the compact seam on both SDK majors, with fake objects ---------------------------------------
+# --- 7. the compact seam, with fake objects ---------------------------------------
 
 class _Block:
     def __init__(self, text, type="text"):
@@ -655,16 +655,6 @@ def test_a_block_that_is_not_text_is_left_alone_even_if_it_carries_json():
     assert compact_text_blocks([b])[0] is b
 
 
-def test_the_1x_shapes_are_compacted_pair_and_list():
-    """1.x answers (content, structured) or a bare list; neither is installed here, so fakes."""
-    from proximo.core.doors.mcpcompat import compact_result
-    pretty = _Block('{\n  "a": [1, 2]\n}')
-    pair = compact_result(([pretty], {"a": [1, 2]}))
-    assert isinstance(pair, tuple) and pair[0][0].text == '{"a":[1,2]}' and pair[1] == {"a": [1, 2]}
-    assert compact_result([pretty])[0].text == '{"a":[1,2]}'
-    assert compact_result({"a": 1}) == {"a": 1}                   # a bare dict (structured only) passes
-
-
 def test_a_2x_result_object_is_compacted():
     from proximo.core.doors.mcpcompat import compact_result
 
@@ -677,6 +667,7 @@ def test_a_2x_result_object_is_compacted():
 
     out = compact_result(_Result([_Block('{\n  "a": 1\n}')]))
     assert out.content[0].text == '{"a":1}'
+    assert compact_result({"a": 1}) == {"a": 1}                   # a bare dict (structured only) passes
 
 
 def test_the_shell_door_diagnose_and_undo_are_compact(monkeypatch, capsys):
@@ -922,8 +913,8 @@ def test_the_wire_gets_the_full_arguments_whatever_the_plan_shows(monkeypatch, c
             return {}
     monkeypatch.setattr(engine, "_client", lambda product, c=None: _Wire())
     row = engine.resolve("pve", "GET", "/nodes/{node}/tasks")
-    engine.execute(row, {"limit": 5, "source": "z" * 900}, cfg=cfg, ledger_cfg=cfg, path="/nodes/pve1/tasks")
-    assert seen[-1]["source"] == "z" * 900
+    engine.execute(row, {"limit": 5, "userfilter": "z" * 900}, cfg=cfg, ledger_cfg=cfg, path="/nodes/pve1/tasks")
+    assert seen[-1]["userfilter"] == "z" * 900
 
 
 def test_a_change_from_an_untrusted_record_is_labelled_like_current(monkeypatch, cfg):
@@ -1081,8 +1072,8 @@ def test_a_lone_surrogate_cannot_make_echo_or_a_plan_raise(armed_plane):
 
 
 def test_bidi_and_zero_width_characters_are_shown_as_escapes_not_as_themselves():
-    for ch, esc in (("\u202e", "\\u202e"), ("⁦", "\\u2066"), ("​", "\\u200b"), ("‏", "\\u200f"),
-                    ("‪", "\\u202a"), ("⁩", "\\u2069")):
+    for ch, esc in (("\u202e", "\\u202e"), ("\u2066", "\\u2066"), ("\u200b", "\\u200b"), ("\u200f", "\\u200f"),
+                    ("\u202a", "\\u202a"), ("\u2069", "\\u2069")):
         assert rawdoor.plain("ab" + ch + "cd") == "ab" + esc + "cd"
         assert rawdoor.plain(ch + "a" * 100) == esc + "a" * 100              # escaped, whole
     assert rawdoor.plain("plain ascii, é, 日本") == "plain ascii, é, 日本"

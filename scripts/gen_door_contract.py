@@ -134,11 +134,7 @@ def _answer(server: Any, name: str, args: dict[str, Any], scratch: str) -> Any:
     except Exception as exc:          # a refusal reaches the client as its own words
         return {"refused": _words(str(exc), scratch)}
     out = mcpcompat.in_process_result(result)
-    if isinstance(out, tuple):        # 1.x: (content_blocks, structured)
-        blocks, structured = out
-        raw = structured if structured else json.loads(blocks[0].text)
-    else:
-        raw = out.get("result", out) if isinstance(out, dict) else json.loads(out[0].text)
+    raw = out.get("result", out) if isinstance(out, dict) else json.loads(out[0].text)
     shape = _shape(raw)
     if isinstance(raw, dict) and isinstance(raw.get("reason"), str):   # a plan's refusal, in words
         shape["reason"] = _words(raw["reason"], scratch)

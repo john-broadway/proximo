@@ -15,6 +15,8 @@ and refuses a published mutation with no verdict at all.
 | excluded: not a JSON call (protocol upgrades, console tickets, a deprecated alias) | 78 | 16 | 22 | 29 | 11 |
 | **every published address** | **1804** | 685 | 367 | 425 | 327 |
 
+Of the 1804 rows, 1799 are addresses the vendor publishes and 5 are the shell lane's own. The README's address count is read from this line (`scripts/copy_ripple_check.py`).
+
 ## Undo: what a served mutation leaves to put back
 
 Of the 800 mutations an armed operator can reach (open, or behind a lane's switch), with

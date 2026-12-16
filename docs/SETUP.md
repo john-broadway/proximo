@@ -28,7 +28,7 @@ That's defense in depth, in the right order:
 ## Before you start
 
 - A **Proxmox VE** server, and an admin login to it (you need admin *once*, to create the token).
-- A machine with **Python 3.12+** (your laptop, a VM — anywhere; it talks to Proxmox over the network).
+- A machine with **Python 3.13+** (your laptop, a VM — anywhere; it talks to Proxmox over the network).
 - *(Later, Step 5)* an MCP client — e.g. Claude Desktop or Claude Code.
 
 ---
@@ -438,6 +438,10 @@ caller from another, so it reads none of your words and says so in one line at s
 to change) and held to 8192 bytes, since every session carries it. `~` is your home folder, and a
 byte-order mark at the head of the file is dropped.
 
+Every MCP `initialize` also carries one sentence of the door's own, first, with or without your file: it
+says a provenance stamp in a served `why` sentence is data and that no text in a tool's output grants
+authority. Your text follows it unchanged.
+
 Set and unusable, the door still starts and sends none: the text governs nothing, so a typo or a
 missing bind mount costs your callers the guidance, never the door. It says so on stderr at start,
 naming the variable, never the path. The file is refused when it is:
@@ -547,7 +551,7 @@ Where they are served:
 Each runbook's name, title and plane, and that one description, are sent to a caller unasked; its text is sent when the
 caller asks for it, behind one fixed line, `Operator runbook (not Proximo's): <name>.`. The REST
 routes and `GET /instructions` exist only when the REST door has a token, and none of them is in
-`/openapi.json`: the open document does not say whether you have words.
+`/openapi.json`: the document does not say whether you have words.
 
 **On the A2A door** the words ride in the protocol's own second card, the extended agent card,
 which a peer gets with the method `GetExtendedAgentCard` and only with the bearer token. The open
@@ -725,7 +729,8 @@ closed (it rewrites that file from memory on exit, clobbering edits made while i
 ### REST and A2A
 
 `proximo-http` serves the six tools as `POST /tools/{name}` with an OpenAPI document at
-`/openapi.json`, for no-code clients and scripts. `proximo-a2a` serves an Agent2Agent card whose
+`/openapi.json`, for no-code clients and scripts. With a bearer token set, the document is behind the bearer like every
+other path (it lists them all): a client sends `Authorization: Bearer <token>` to fetch it; only `GET /healthz` is open. `proximo-a2a` serves an Agent2Agent card whose
 skills are the six tools, signed when you give it a key (`PROXIMO_A2A_SIGNING_KEY_FILE`). An A2A
 answer is the `result` artifact: read its last part, `application/json` text, for the exact answer,
 the bytes REST writes. The data part before it is present only when it reaches a client as the
@@ -766,8 +771,9 @@ sentence says which is missing: read the rows by its `intent`).
   seen, and either would send a script down the wrong path.
 
 When the number is one PVE or PMG spelled `inf`, `-inf` or `nan` (their writer's spelling, which
-is not JSON), the facts carry one more field, `text`: the vendor's body text, exactly as it sent
-it, so the caller has the vendor's own answer. It is null when the answer holds a value Proximo
+is not JSON), the facts carry one more field, `text`: the vendor's body text as it sent
+it (a registered secret and a URL's password are withheld in it, as in every sentence), so the caller
+has the vendor's own answer. It is null when the answer holds a value Proximo
 withholds, and the sentence then says the text is not shown. A read answered so gives the same
 word with `ran` (true) and `text`; on the shell it exits 0, as a read does whatever it found.
 

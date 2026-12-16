@@ -10,7 +10,6 @@ import json
 import os
 import sqlite3
 import stat
-import statistics
 import time
 from dataclasses import dataclass
 
@@ -700,7 +699,7 @@ def test_the_shell_door_learns(door, capsys):
     assert out["complete"] is True and out["source"] == "live"
 
 
-# --- latency: from the file, under a millisecond on a 100-guest file -------------------------------
+# --- latency: from the file, a few statements and a bounded scan on a 100-guest file -------------------------------
 
 def test_each_verb_answers_a_hundred_guest_file_fast(cfg):
     rows = [{"type": "node", "node": "pve1", "status": "online"},
@@ -716,22 +715,32 @@ def test_each_verb_answers_a_hundred_guest_file_fast(cfg):
                     [{"key": "rootfs" if kind == "lxc" else "scsi0", "value": f"local:{100 + i}/vm-{100 + i}-disk-0"},
                      {"key": "net0", "value": "bridge=vmbr0"}],
                     source="pve:GET /nodes/{node}/lxc/{vmid}/pending", untrusted=False)
-    timings = {}
+    # WORK, not seconds: a slow runner moves a clock and no count. Each verb, on the connection a long-lived door
+    # holds, is counted in the statements it issues (a join done in Python is a statement per guest) and in the
+    # SQLite virtual-machine steps it takes (a scan with Python-side filtering is steps per guest). Measured on the
+    # build box (2026-12-15) for this file, 102 entities: where 606 steps in 2 statements, uses 12,361 in 8,
+    # changed 1,924 in 6; the budgets are twice that, so only a different algorithm crosses them.
+    budgets = {"where": (1_500, 6), "uses": (25_000, 12), "changed": (4_000, 10)}
+    db = memory._open(cfg.audit_log_path, create=False)    # the held connection the verbs use
+    assert db is not None
     for verb, fn in (("where", lambda: _where(cfg, "150")),
                      ("uses", lambda: memory.uses(cfg.audit_log_path, "pve", BOX, "local")),
                      ("changed", lambda: memory.changed(cfg.audit_log_path, "pve", BOX, "24h"))):
-        fn()
-        samples = []
-        for _ in range(50):
-            t = time.perf_counter()
+        fn()                                                # the first call may open and prepare; count the next
+        steps, statements = [0], []
+
+        def step(steps=steps) -> int:
+            steps[0] += 1
+            return 0
+        db.set_progress_handler(step, 1)
+        db.set_trace_callback(statements.append)
+        try:
             fn()
-            samples.append(time.perf_counter() - t)
-        timings[verb] = statistics.median(samples)
-    # Measured on the build box (2026-10-26) with the thread's connection held, as a long-lived door
-    # holds it: medians of about 0.16 ms (where), 0.40 ms (uses), 0.19 ms (changed); a fresh connection,
-    # as the shell door makes once per process, adds about 0.7 ms of open and schema parse.
-    # Pinned loosely so a slow CI runner does not flake; a full scan with Python-side joins shows here.
-    assert all(t < 0.005 for t in timings.values()), timings
+        finally:
+            db.set_progress_handler(None, 1)
+            db.set_trace_callback(None)
+        max_steps, max_statements = budgets[verb]
+        assert steps[0] <= max_steps and len(statements) <= max_statements, (verb, steps[0], len(statements))
 
 
 # ======================== round 2 ==================================================

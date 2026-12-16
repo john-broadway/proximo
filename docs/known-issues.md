@@ -74,12 +74,7 @@ one is read the same way. Proximo does the same thing with it on every door:
 
 - **In a caller's argument**, it is refused before anything is planned, recorded or sent, with
   one sentence naming the argument ("holds NaN or an infinity, a number JSON cannot write").
-  The shell sends every `k=v` value as text, so it never holds one. One exception Proximo
-  cannot see: the MCP library of major 1 re-reads each request through its own models and
-  writes it back as JSON before Proximo sees it, which turns such a number into `null`. On
-  that major the argument arrives as `null` and is judged as one: a plan shows `null`, and a
-  confirmed call runs with that argument left out of the form it sends, as every `null`
-  argument is. On major 2 the number reaches Proximo and is refused.
+  The shell sends every `k=v` value as text, so it never holds one.
 - **In a vendor's answer**, no door writes the answer: writing `null` or any other number in
   its place would not be the vendor's value. Every door says so instead, with the same
   sentence. When the answer is a confirmed call's, the call has run, and the sentence says so
@@ -89,8 +84,8 @@ one is read the same way. Proximo does the same thing with it on every door:
   Such an answer is read: the three words are taken only where a value may stand, never inside
   a string, and no other spelling (`Inf`, `NAN`, `infinity`, `+inf`, `-nan`) is accepted. The
   door says what it says for any such number, and hands the caller the vendor's body text,
-  exactly as the vendor sent it, as the fact `text` beside the sentence: nothing is rewritten,
-  and no other value is put in a number's place. When that answer holds a value Proximo
+  as the vendor sent it, as the fact `text` beside the sentence: nothing is rewritten but a
+  registered secret and a URL's password, which are withheld, and no other value is put in a number's place. When that answer holds a value Proximo
   withholds, or repeats a key in one object (the reader keeps the last value, the text holds
   both), `text` is null and the sentence says the text is not shown, and why. On a read, the facts
   are `ran` (true) and `text`, under the same word as for a call that ran. PBS and PDM write
@@ -173,28 +168,67 @@ writes today.
 
 ---
 
-## A URL's password in the vendor's text is withheld only in its common form
+## A URL's password in the vendor's text: the forms still shown
 
 Where Proximo withholds a URL's password in the vendor's words (the reason for an error status, a
-task's exit text, the vendor's text a ledger row keeps), it does so only when the URL is written
-`scheme://user:password@host`, with no space, `/`, `?`, `#`, quote, backslash or `<>` in the
-password. A password holding a raw `/`, `?`, `#` or quote is shown. So is one in a URL with no
-scheme (`user:password@host`), and one in JSON-escaped text (`https:\/\/...`).
+task's exit text, the vendor's text a ledger row keeps, the text beside a number JSON cannot write),
+it withholds it written with a scheme of any case (`scheme://user:password@host`, JSON-escaped, or
+percent-encoded), a colon or `@` written `%3A` or `%40`, or JSON-escaped as `\u003a` (either case),
+`\x3a`, `\u0040` or `\x40`, a backslash before the colon (`user\:password`), a plain `@` in the user
+(an email address, `https://alice@example.com:password@host`), IPv6 hosts, and a password holding `/`,
+`?`, `#`, `"`, `'` or `@`. A registered secret (a token read by path) is withheld as written and as
+a JSON body spells it (`\/`, `\"`, `\\`, `\uXXXX` for any character or for every one, either case of
+the hex). Still shown:
+
+- **A URL with no scheme and a bare host name** (`user:password@host.example`): nothing tells it
+  from a mail address in `from:alice@example.com`. A no-scheme URL is withheld only when its host is
+  an IPv4 address, a bracketed IPv6 address or `host:port`.
+- A password holding a space, a backslash or `<` or `>` (none can stand in a URL). A password
+  holding a JSON escape is shown whole (`pa\u003ass`, `p\u00e4ss`) or, when the escape is `\u0040`
+  or `\x40`, withheld only up to it: the escape reads as the `@` that ends the password.
+- A password holding a raw `/`, `?`, `#` or `"` and ending at an `@` written `%40`, `\u0040` or
+  `\x40`: only a plain `@` ends it, so it is shown.
+- **Over-withheld, by design:** a plain `@` in the user is read as an email address, so a
+  scp-like `git+ssh://git@host:org/repo@ref` loses `org/repo` (shown as `<redacted>`).
+- **Over-withheld, by design:** a URL whose password is followed by more text before a later `@` in the same
+  authority run (`https://u:password@h.example&x=y@z`) loses the host too (`https://u:<redacted>@z`): the
+  password runs to the LAST `@` of the run, and `&` cannot end it, since a raw `&` is legal in userinfo
+  (`https://u:pa&ss@h` is withheld whole). Ending at `&` would show the rest of such a password.
+- A password holding both a `@` and a `/`, `?`, `#` or `"`: it ends at the first `@`, so what follows
+  that `@` is shown. A password that begins with up to five digits and then a `/`, `?`, `#`, a quote
+  reads as a port and is shown.
+- A password holding an encoded slash (`%2F`) and an encoded `@` (`%40`) and no plain `@`.
+- **Fullwidth lookalikes** (`：` for `:`, `＠` for `@`) are not URL syntax and are not
+  withheld.
+- Other spellings: a slash written `\u002f` or `\x2f`, a scheme separator written with `\u` escapes,
+  a doubly encoded delimiter (`%253A`, `%2540`), an HTML entity (`&#64;`), a user holding a
+  backslash that is no escape of the above, and a JSON string inside a JSON string (`\\/`).
+- **A registered secret** written with only some of its characters as `\uXXXX` escapes (other than
+  a slash), written percent-encoded, base64 or in any other encoding, or split across two fields.
 
 ---
 
-## A token refused 401 on a create's read-back is read as absence
+## A create's read-back that fails for any other reason than the credential is still read as absence
 
 Before a judged create (a line in `undo.toml`), Proximo reads the path it will make. A failed read
-is taken as "not there yet", and the create is sent. When the token is refused there with 401 (an
-expired lease, a wrong or revoked secret), that refusal is also read as absence, so the create is
-sent with the same token. A refused ticket login (PMG) is not: it stops the call.
+is taken as "not there yet", and the create is sent: PVE and PMG answer a missing record with HTTP
+500, not 404, so no status can be told apart. A read the vendor refused the credential (401, 403, or
+a refused ticket login) is NOT taken so: the create is refused before it is sent, and a plan says
+`exists: null` (not known). Still read as absence: a timeout, a dropped connection, and any other
+status. The capture it writes is restored only when the ledger shows this create landed.
+
+**A write-only token is refused on a create.** A token that may create at a path but may not read it
+(a write-only ACL) gets a 403 on that read-back, so a judged create is refused before it is sent,
+though the create itself would have been allowed. Give the token a read on the path, or make the
+create through a credential that has one.
 
 ---
 
-## The vendor's text beside a number JSON cannot write is not filtered
+## A plan's `allowed: true` does not say the credential is good
 
-When an answer from PVE or PMG holds `inf`, `-inf` or `nan`, every door hands the vendor's body
-text as the fact `text`. That text is not passed through the filter that withholds a registered
-secret, as the sentence beside it is. When the answer held a field Proximo withholds, `text` is
-null and nothing of it is shown.
+`allowed` is the governance verdict (tier, arm, consent); it is judged before anything is read and
+knows nothing of the credential. The plan's own read of the target is the one place it meets the
+vendor: when the vendor refuses the credential there (401, 403, a refused PMG ticket login), the
+plan says so in `current.why`, in words, and `allowed` stays as it was. A plan that reads nothing (a
+template path, a read that needs a parameter it was not given, no credential on the box) has not
+checked the credential at all, and says only that it did not read.

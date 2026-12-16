@@ -340,7 +340,8 @@ class AnswerUnread(ProximoError):
         self.status, self.why = status, why
 
 
-#: The vendor's body text, exactly as it sent it, of the answer `Client.call` last read in this context when that
+#: The vendor's body text, as it sent it (the engine withholds a secret in it), of the answer `Client.call` last
+#: read in this context when that
 #: answer holds the bare words `inf`, `-inf` or `nan` (`_spelled`); False when that body repeats a key in an object (the
 #: reader kept one value, the text holds both); None after any other call. The engine hands it beside an answer no
 #: door can write (`unwritable.TEXT`), so the caller has the vendor's own words.

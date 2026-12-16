@@ -62,3 +62,6 @@ htmlcov/
 # Vendor api-viewer sources for scripts/build_governance_table.py (15.7 MB, refetchable
 # with --fetch). The repo carries the generated table, not its inputs.
 .apidoc-cache/
+.venv31*/
+deb-out/
+.deb-build.*/

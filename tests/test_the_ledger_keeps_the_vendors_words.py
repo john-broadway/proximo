@@ -313,6 +313,141 @@ def test_a_long_text_is_read_for_a_url_password_in_linear_time(text):
     assert time.monotonic() - started < 2
 
 
+# --- every written form of a URL's password ------------------------------------------------------------------------
+# Each value is built in parts (a scanner reads a whole one as a real credential). `HIDE` is what the password becomes.
+
+COLON = ":"
+HIDE = "<redacted>"
+WORD = "open" + "-sesame-" + "7"            # no character a URL must escape
+
+
+def _form(template: str, pw: str = WORD) -> tuple[str, str]:
+    """(the vendor's text, what stays of it): `{pw}` is the made-up password, `{c}` a colon, `{a}` an at sign."""
+    def fill(word: str) -> str:
+        return template.replace("{pw}", word).replace("{c}", COLON).replace("{a}", AT_SIGN)
+    return fill(pw), fill(HIDE)
+
+
+#: (id, text with the password in it): every form here has its password withheld, and nothing else is changed
+FORMS = [
+    ("common", "https://u{c}{pw}{a}h.example/x"),
+    ("uppercase-scheme", "HTTPS://u{c}{pw}{a}h.example/x"),
+    ("mixed-case-scheme", "hTtPs://u{c}{pw}{a}h.example"),
+    ("other-scheme", "ssh+git://u{c}{pw}{a}h.example"),
+    ("no-user", "https://{c}{pw}{a}h.example"),
+    ("ipv6-host", "https://u{c}{pw}{a}[2001:db8::1]:8006/x"),
+    ("ipv6-loopback", "https://u{c}{pw}{a}[::1]"),
+    ("host-with-port", "https://u{c}{pw}{a}h.example:8006/x"),
+    ("after-punctuation", "(see,'https://u{c}{pw}{a}h.example')"),
+    ("in-json", '{"url":"https://u{c}{pw}{a}h.example","n":1}'),
+    ("after-a-url", "https://a.example/x https://u{c}{pw}{a}b.example"),
+    # the delimiters or the scheme written percent-encoded, or JSON-escaped
+    ("encoded-colon", "https://u%3A{pw}{a}h.example"),
+    ("encoded-colon-lowercase", "https://u%3a{pw}{a}h.example"),
+    ("encoded-scheme", "https%3A%2F%2Fu%3A{pw}{a}h.example"),
+    ("encoded-at", "https://u{c}{pw}%40h.example"),
+    ("encoded-at-in-the-user", "https://alice%40corp.com{c}{pw}{a}h.example"),
+    ("encoded-colon-in-the-user", "https://a%3Ab{c}{pw}{a}h"),
+    ("encoded-at-in-the-user-and-scheme", "https%3A%2F%2Falice%40corp.com%3A{pw}%40h.example"),
+    ("json-escaped", "https:\\/\\/u{c}{pw}{a}h.example\\/x"),
+    # no scheme: told from an address in prose only by a host that is an address, an IPv6 or host:port
+    ("no-scheme-host-port", "u{c}{pw}{a}h.example:8006"),
+    ("no-scheme-address", "u{c}{pw}{a}10.0.0.5"),
+    ("no-scheme-ipv6", "u{c}{pw}{a}[2001:db8::1]"),
+    ("no-scheme-after-equals", "proxy=u{c}{pw}{a}h.example:3128"),
+    ("no-scheme-after-comma", "a,u{c}{pw}{a}10.0.0.5,b"),
+    ("no-scheme-in-quotes", '"u{c}{pw}{a}h.example:3128"'),
+]
+
+
+#: passwords holding a character a URL would escape, each in the one URL
+PASSWORDS = {"percent-encoded-at": "pa%40ss", "two-ats": "pa" + AT_SIGN + "ss", "apostrophe": "pa'ss",
+             "slash": "pa/ss", "question-mark": "pa?ss", "hash": "pa#ss", "quote": 'pa"ss',
+             "slash-query-hash": "a/b?c#d", "percent-encoded-slash": "pa%2Fss", "encoded-quote": "pa%22ss",
+             "colon": "pa" + COLON + "ss", "all-of-them": "a/b?c#d'e%40f"}
+
+
+@pytest.mark.parametrize("name,pw", PASSWORDS.items(), ids=list(PASSWORDS))
+def test_a_password_holding_what_a_url_escapes_is_withheld_whole(name, pw):
+    from proximo.core.engine.secretfile import redact
+    text, held = _form("https://u{c}{pw}{a}h.example/x?y=1", pw)
+    assert redact(text) == held, (name, redact(text))
+    assert redact(redact(text)) == redact(text)
+
+
+@pytest.mark.parametrize("name,template", FORMS, ids=[n for n, _ in FORMS])
+def test_a_password_in_a_url_is_withheld_in_every_form_it_is_written(name, template):
+    from proximo.core.engine.secretfile import redact
+    text, held = _form(template)
+    out = redact(text)
+    assert out == held, (name, out)
+    assert redact(out) == out                                       # said again, it stays as it was
+    assert out.count(HIDE) == 1
+
+
+#: text with no password in it: none of these is changed, whatever the shape of its colons and at signs
+ORDINARY = [
+    "https://pve.example:8006/api2/json/access/users/root" + AT_SIGN + "pam",
+    "https://pve.example:8006?who=root" + AT_SIGN + "pam",
+    "https://pve.example:8006#root" + AT_SIGN + "pam",
+    "https://pve.example:8006/a/b?c=d" + AT_SIGN + "e",
+    "https://[2001:db8::1]:8006?who=root" + AT_SIGN + "pam",
+    "https://[2001:db8::1]:8006/api2/json/users/root" + AT_SIGN + "pam",
+    "HTTPS://PVE.EXAMPLE:8006/x/root" + AT_SIGN + "pam",
+    '{"url":"https://h.example:8006","user":"root' + AT_SIGN + 'pam"}',
+    '{"url":"https://h.example:8006,"user":"root' + AT_SIGN + 'pam"}',
+    "(https://h.example:8006) root" + AT_SIGN + "pam",
+    "https://a.example/x?mail=b" + AT_SIGN + "c.example",
+    "https%3A%2F%2Fh.example%3A8006%2Fx%3Fwho%3Droot" + AT_SIGN + "pam",
+    # a task id, a volume, a mail address, a token id, a user id: shapes with colons and at signs that are no password
+    "UPID:pve1:0000ABCD:00012345:5F3E4A12:qmstart:100:root" + AT_SIGN + "pam:",
+    "UPID:pve1:0000ABCD:00012345:5F3E4A12:vzdump:100:root" + AT_SIGN + "pam!tok:",
+    "local-zfs:vm-100-disk-0" + AT_SIGN + "snap1",
+    "root" + AT_SIGN + "pam" + AT_SIGN + "host:store",
+    "root" + AT_SIGN + "pam!tokenid", "mailto:a" + AT_SIGN + "example.com", "from:alice" + AT_SIGN + "example.com",
+    "rcpt:bob" + AT_SIGN + "example.org to:carol" + AT_SIGN + "example.net", "user" + AT_SIGN + "host",
+    "time 12:30:45 at" + AT_SIGN + "noon", "key:value" + AT_SIGN + "pam", "a:b" + AT_SIGN + "c:d",
+    "backup:ds1" + AT_SIGN + "pbs", "pbs:store" + AT_SIGN + "pbs.example",
+    "no password in https://h.example/x:y and root" + AT_SIGN + "pam",
+]
+
+
+@pytest.mark.parametrize("text", ORDINARY)
+def test_ordinary_text_with_colons_and_at_signs_is_not_taken_for_a_password(text):
+    from proximo.core.engine.secretfile import redact
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize("text", ["u" + COLON + WORD + AT_SIGN + "h.example",
+                                  "x u" + COLON + WORD + AT_SIGN + "h.example y",
+                                  "https://u" + COLON + WORD + "/" + "x"])
+def test_the_forms_an_address_in_prose_cannot_be_told_from_are_the_residual(text):
+    """The control for the bare form's limit, stated in docs/known-issues.md: with no scheme and a bare host name
+    nothing tells `user:password@host.example` from `from:alice@example.com`, so it is shown; nor is a password a URL
+    has no `@` after."""
+    from proximo.core.engine.secretfile import redact
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "a://b:" + "c" * 2_000_000, "a://" * 700_000, "x://y:z" * 300_000, "a://" + "b:" * 1_000_000,
+    "a://b:" + "/" * 2_000_000, "a://b:" + "c/" * 1_000_000, "a://b:" + "?" * 2_000_000,
+    ("a://b:" + "c/" * 100) * 8_000, "a%3A%2F%2F" * 200_000, "a%3A%2F%2Fb%3A" * 150_000,
+    "a%3A%2F%2Fb%3A" + "c" * 2_000_000,
+    "a:" * 1_000_000, "a" * 2_000_000, "a." * 1_000_000, ("a:" + "b" * 255) * 8_000, "a:" + "b" * 2_000_000,
+    "a:b" + "@" * 1_000_000, "a:b" + "@" + "c:1" * 600_000, ("a:b" + "@" + "1" * 300 + " ") * 6_000,
+], ids=["one-long", "many-schemes", "many-urls", "colons", "slashes", "slash-pairs", "question-marks", "many-slashy",
+        "encoded-schemes", "encoded-userinfos", "encoded-long", "bare-colons", "bare-letters", "bare-dots",
+        "bare-near-the-bound", "bare-long", "bare-ats", "bare-hosts", "bare-long-hosts"])
+def test_a_long_text_is_read_for_every_form_in_linear_time(text):
+    import time
+
+    from proximo.core.engine.secretfile import redact
+    started = time.monotonic()
+    redact(text)
+    assert time.monotonic() - started < 2
+
+
 @pytest.fixture
 def url_vendor(vendor, tmp_path):
     from proximo.core.vendor import wire

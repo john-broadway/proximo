@@ -1,212 +1,123 @@
 proximo for Debian
 ==================
 
-0.45.0: `proximo` is the governed core now. The man page and the smoke test
-were rewritten to it: `proximo doctor` takes no arguments, prints the core's
-JSON report (`"doctor": "proximo-core"`), and exits 4 when a configured plane
-is unreachable, 3 when nothing is configured. The smoke test asserts that
-status and writes its token file chmod 600, which the core requires. Checked
-against the installed venv's `proximo` with a planted control; the .deb was
-not rebuilt and autopkgtest not re-run for 0.45.0. The record below is the
-0.16 packaging pass and names that era's files (`server.py`, `doctor_check()`,
-`--target`); where it and this paragraph disagree, this paragraph holds.
+Proxmox is a Debian product, so Proximo ships a Debian package and keeps it
+current. The gitea CI builds and lints the .deb on every run, as the
+unprivileged `ci` user (`scripts/deb_build_lint.sh`, nothing installed on the
+runner). GitHub CI installs, smoke-tests and purges it in a clean debian:13
+container on every run (`scripts/deb_check.sh`), and the release workflow does
+the same before it attaches the .deb to a release. As of 2026-12-15 neither has
+run yet: the workflows are written and tested, and no CI run has walked them.
 
-STATUS: first working build, now tracking 0.16.0-1, now with a man page, a clean
-`lintian --pedantic --info` pass, and a real autopkgtest smoke test.
-`dpkg-buildpackage -us -uc -b` produces an installable .deb; `dpkg -i` +
-`man proximo` + `proximo doctor` + `dpkg -P` have all been run end-to-end,
-confirmed zero files left behind after purge. Closer to
-archive-adjacent quality (see "Still rough" below for what's left) --
-but it is still not an actual Debian-archive submission (no sponsor,
-no archive-quality changelog distribution, no piuparts/reproducible-build
-check).
+STATUS (2026-12-16, 0.59.0-1 tree): built here with `dpkg-buildpackage -us -uc -b`
+and held at zero `lintian --pedantic` tags. Before the 0.59.0 release it was
+installed offline with `apt-get install ./proximo_*.deb` on a PVE 9 node
+(Debian 13), run against that node, and purged, leaving no /opt/venvs/proximo.
+NOT yet proven: the autopkgtest smoke and the `deb` CI job in a clean
+debian:13 container (`scripts/deb_check.sh`), which have not run yet. Not an
+archive submission: no sponsor, no piuparts, no reproducible-build check.
 
-Approach: self-contained via **dh-virtualenv**
+How it is made: self-contained via dh-virtualenv
 ------------------------------------------------
 
-Proximo's runtime deps (mcp, httpx) aren't packaged for Debian. DECIDED
-(sovereign, no host clutter): bundle a private venv so Proximo carries its
-own dependency closure instead of fighting the system Python.
+Proximo's runtime dependencies (mcp 2.x, httpx and their closure) are not
+packaged for Debian, so the package carries a private virtualenv at
+/opt/venvs/proximo and `/usr/bin/proximo` symlinks to its console script
+(`debian/proximo.links`). The venv is built against the build host's default
+python3, named exactly (`py3versions -d`, python3.13 on Debian 13), and the
+package depends on that same versioned package (`python3.13`), filled in as a
+substvar at build time. So a rebuild on a newer Debian follows its default
+without an edit, and a host without that exact python3.X makes apt refuse the
+install instead of leaving a venv whose interpreter link points at nothing.
+The build refuses a default older than the project's floor (3.13), and
+`tests/test_debian_package.py` holds that floor equal to `requires-python`.
 
-debian/rules drives `dh $@ --with python-virtualenv --buildsystem=pybuild`.
-`--buildsystem=pybuild` is kept only so `dh_auto_configure` can sanity-check
-the tree is pyproject-buildable; the `python-virtualenv` sequence add-on
-removes `dh_auto_build`/`dh_auto_install`/`dh_auto_test`/`dh_auto_clean`
-outright, since `dh_virtualenv` (inserted right before `dh_installinit`)
-does the real work:
+`debian/rules` drives `dh $@ --with python-virtualenv --buildsystem=pybuild`.
+The pybuild buildsystem is kept only so `dh_auto_configure` checks the tree is
+pyproject-buildable; dh-virtualenv does the real work in `override_dh_virtualenv`:
 
-1. `python3 -m venv` (via `--builtin-venv`, so the build doesn't need the
-   separate `virtualenv` PyPI tool as a build-dep) creates a venv at
-   `/opt/venvs/proximo`.
-2. `pip install .` (build-isolated, so pip also fetches the hatchling
-   build backend from PyPI) installs proximo-proxmox + mcp + httpx + their
-   transitive deps into it.
-3. Shebangs/activate paths get fixed up to the final install location.
+1. `python3.X -m venv` (`--builtin-venv`, so the build needs no separate
+   `virtualenv` tool) creates the venv.
+2. The dependencies install from `requirements/runtime.txt`, the hash-pinned
+   export of uv.lock the container image and the release SBOM also use, with
+   `--require-hashes --no-deps`. A build ships exactly the closure the
+   project tested, never whatever PyPI serves that day.
+3. The project itself is built to a wheel by the system's hatchling (a
+   Build-Depends) and installed `--no-index --no-deps`, so nothing the
+   build needs is left inside the shipped venv and this step uses no network.
+4. Fix-ups that dh-virtualenv's builtin-venv path misses: the build-tree
+   path is replaced by the final one in `pyvenv.cfg`, `bin/activate` and the
+   console-script shebangs; pip's `direct_url.json`, `.pyc` files and the
+   venv's `.gitignore` are dropped (they carry or imply the build path); pip's
+   own console scripts are removed (nobody installs into this frozen venv);
+   and the exec bit is cleared from vendored `.py` files.
 
-`/usr/bin/proximo` symlinks to the venv's `proximo` console script
-(`debian/proximo.links`). `Architecture: any` (not `all`) -- the venv
-bundles arch-specific compiled wheels (pydantic-core, rpds-py, cryptography,
-cffi are Rust/C extensions with no pure-Python fallback), so this can't be
-an arch-independent package; `Architecture: any` gets `dh_strip` and
-`dh_shlibdeps` to actually run over those binaries (an earlier `all` build
-shipped unstripped .so files with no libc6 dependency -- lintian caught it,
-see `debian/proximo.lintian-overrides` history in git log for the fix).
+`Architecture: any`, not `all`: the venv bundles compiled wheels (pydantic-core,
+rpds-py, cryptography, cffi). Those are PyPI's pre-stripped manylinux binaries
+with no debug symbols to split out, so `override_dh_strip` builds no -dbgsym
+package. `dh_shlibdeps` warns that pydantic_core links libdl without using it;
+that is how the upstream wheel was linked and is not ours to fix.
 
-Two build-time gotchas we hit and fixed by hand in `override_dh_virtualenv`
-(debian/rules), because dh-virtualenv 1.2.2 predates `--builtin-venv`
-having its own quirks:
+`debian/proximo.postrm` removes /opt/venvs/proximo on remove and purge: the
+package ships no `.pyc` caches, so Python writes `__pycache__` directories at
+first run that dpkg never tracked, and without this a remove leaves the tree
+behind.
 
-- **Build-path leak.** `--builtin-venv`'s `pyvenv.cfg` and `bin/activate`
-  embed the literal build-tree absolute path (e.g. a CI workdir or a
-  throwaway git worktree under the builder's home).
-  dh-virtualenv's own `fix_activate_path()` only matches the classic
-  `virtualenv` tool's quoted activate-script format, so with
-  `--builtin-venv` it silently no-ops. We sed-replace the build path with
-  the final `/opt/venvs/proximo` by hand, delete pip's `direct_url.json`
-  (records the local source checkout path, pure provenance metadata,
-  not needed at runtime), and strip all `.pyc`/`__pycache__` (their
-  `co_filename` bakes in the build path too -- Python recompiles them
-  lazily and harmlessly on first import). Verified clean: extracted the
-  built .deb and grepped for the worktree path, home-directory paths, and
-  internal-hostname shapes -- zero hits (aside from two third-party PyPI wheels,
-  pydantic-core and rpds-py, whose Rust build embeds a generic
-  cargo-registry path from *their own* upstream CI container -- not
-  this machine's path, not introduced by this build, not fixable short of
-  rebuilding those wheels from source).
-- **Orphaned `__pycache__` on removal.** Since we ship without `.pyc`
-  caches, Python recompiles them at runtime, writing fresh
-  `__pycache__` dirs under `/opt/venvs/proximo` that dpkg never tracked --
-  `dpkg -r`/`apt remove` used to warn "directory not empty" and leave the
-  tree behind. Fixed with `debian/proximo.postrm`: unconditionally
-  `rm -rf /opt/venvs/proximo` on remove/purge (nothing else ever writes
-  there). Verified: install, run `proximo doctor`, remove -- `/opt/venvs`
-  is gone, no leftover files, no dpkg record.
+`debian/proximo.lintian-overrides` holds four tags that are the nature of any
+dh-virtualenv package, each with its reason in the file: files under /opt, the
+venv's bare-`python` console-script shebangs, two non-executable files vendored
+inside pip, and the pedantic-only repeated `proximo` path segment.
 
-`debian/proximo.lintian-overrides` documents four tags that are expected
-for *any* dh-virtualenv package (or this specific package's naming) and
-aren't defects here: files under `/opt` (that's the whole point of a
-self-contained venv), console-scripts shebanging to the venv's bare
-`python` (pip's standard codegen), two non-executable files vendored
-inside pip itself (`pip/_vendor/...`, upstream's choice, not ours), and
-the pedantic-only `repeated-path-segment` hit on
-`.../site-packages/proximo/` (dh-virtualenv names the venv after the
-source package, and upstream's own top-level import package happens to
-also be named `proximo` -- two independently-correct naming choices
-colliding, not a build mistake).
+What the package carries and does not
+-------------------------------------
+
+The venv carries every door's runtime: the MCP stdio door (`proximo`), the shell
+door (`proximo-core`), and the network doors' ASGI stack (uvicorn, starlette,
+cryptography, which mcp 2.x brings). `/usr/bin` exposes only `proximo`; the
+other console scripts are under /opt/venvs/proximo/bin. The A2A door's own
+library (a2a-sdk) is NOT bundled: `proximo-a2a` prints its install line until
+someone runs `pip install 'proximo-proxmox[a2a]'` into the venv by hand, which
+matches upstream's opt-in design.
 
 Man page
 --------
 
-`debian/proximo.1` is **hand-written**, not `help2man`-generated: `proximo
---help` doesn't print help text at all -- with no subcommand, `main()`
-(see `src/proximo/server.py`) unconditionally starts the MCP stdio server
-and blocks reading stdin, so `help2man ./proximo` genuinely fails
-(`can't get '--help' info`, confirmed while writing this). The page was
-written by reading `src/proximo/__main__.py`, `server.py`'s `main()`, and
-`doctor.py`'s `doctor_check()` directly, so every claim in it (the
-`doctor` subcommand's `--target` flag, its JSON-report-then-exit-0-even-
-if-unreachable behavior, the exit-1 config-error path, the three required
-`PROXIMO_*` vars) is checked against the actual code, not inferred from
-prose docs. It deliberately does NOT restate the full `PROXIMO_*`
-reference (60+ variables across PVE/PBS/PMG/PDM and the opt-in trust-spine
-extensions) -- it names the three required variables plus two notable
-safety toggles, then points at `/usr/share/doc/proximo/proximo.env.example`
-(now shipped via `debian/proximo.docs`) and the upstream README for the
-rest. Wired in via `debian/proximo.manpages`; verified with `groff -man
--Tutf8 -ww` (no warnings), `man --warnings`, and a real `dpkg -i` +
-`man proximo` end-to-end.
-
-lintian --pedantic pass
-------------------------
-
-Before this pass, `lintian --pedantic --info` on the source .changes (both
-the `proximo` and `proximo-dbgsym` binaries) showed 5 tags: `no-manual-page`
-(warning), the pedantic-only `repeated-path-segment` (see above), and the
-three `debug-file-with-no-debug-symbols` warnings on `-dbgsym` (already
-known, see below). After this pass: 3 tags, all three the same
-`-dbgsym` `debug-file-with-no-debug-symbols` warnings -- the bundled
-cryptography/pydantic-core/rpds-py wheels are pre-stripped manylinux
-binaries with no DWARF info to extract; fixing that would mean rebuilding
-those wheels from source, out of scope here. Plain (non-pedantic)
-`lintian` was already clean before this pass except those same three; it
-still is. No overrides were added for the `-dbgsym` tags -- they're
-genuinely unfixed, not silenced, and the reasoning is recorded here
-instead of hidden behind an override.
+`debian/proximo.1` is hand-written, from `src/proximo/core/doors/mcp.py` and
+`cli.py`, and checked with `groff -man -Tutf8 -ww`. It names the three required
+`PROXIMO_*` variables and the safety switches, then points at
+`/usr/share/doc/proximo/proximo.env.example` (shipped by `debian/proximo.docs`)
+for the rest.
 
 autopkgtest
 -----------
 
-`debian/tests/control` + `debian/tests/smoke` add one smoke test: install
-the real `.deb` (dh-virtualenv venv + `/usr/bin/proximo` symlink, exactly
-as an end user would) and run `proximo doctor` with
-`PROXIMO_API_BASE_URL` pointed at a loopback port nothing listens on --
-the connection is refused immediately, so the test needs no real Proxmox
-host and touches no real infrastructure. `doctor` is designed to treat an
-unreachable target as a reported preflight finding, not a crash, so the
-test doesn't assert on the exit status (0 or 1 are both "the binary
-ran") -- it asserts that the JSON report actually came out (`{` as the
-first line, a `"note"` field, `"reachable": false`). Verified two ways:
-manually with `sh -e debian/tests/smoke` against a real `dpkg -i`
-install (both with the package absent -- confirmed the test correctly
-fails closed -- and installed -- confirmed it passes), and through the
-actual harness: `autopkgtest ../proximo_0.16.0-1_amd64.changes -- null`
-(the `null` backend runs directly on this host with no isolation, which
-is fine for a disposable packaging-verification container) --
-`smoke PASS`. Both runs left `/opt/venvs/proximo` and `/usr/bin/proximo`
-purged afterward (verified `find` for those paths returns nothing).
+`debian/tests/smoke` is the one test: with the package installed it runs
+`proximo doctor` against a loopback port nothing listens on, with a
+chmod-600 token file and the operator's env file pointed at nothing, so it
+needs no Proxmox host and touches no infrastructure. It asserts the JSON report
+comes out on stdout (`"doctor": "proximo-core"`), names the unreachable plane
+(`"error": "ConnectError"`), and that the exit status is 4, the shell door's
+status for a configured plane that is unreachable (3 is "nothing configured").
+It does not exercise the exec lanes, PBS/PMG/PDM, or a reachable-but-
+under-privileged token; `tests/` covers those in-process.
 
 Still rough
 -----------
 
-- **`python3 (>= 3.12)` stays a real runtime dependency**, not just a
-  build one: `python3 -m venv`'s `bin/python3` is a symlink to the system
-  interpreter (not a copy), so the venv isn't fully self-contained down to
-  the interpreter itself. dh-virtualenv's postinst/prerm autoscripts
-  handle re-linking across a system Python point-release upgrade
-  (`dh_venv_safe_interpreter_update`, triggered off `/usr/bin/python?.*`)
-  -- that path is untested here (only a fresh install + remove cycle was
-  verified, not an upgrade-under-a-python-bump scenario).
-- **Not run through a real Debian archive gate.** `lintian --pedantic` and
-  a real autopkgtest smoke run are now done (see above), but there is
-  still no `piuparts` run and no reproducible-build check. This is an
-  "it builds, installs, runs, passes one smoke test, and removes cleanly"
-  bar, not a full archive-acceptance bar.
-- **Version 0.16.0-1 with a `-1` revision on a `3.0 (native)` source
-  format** is slightly non-canonical (native packages conventionally carry
-  no Debian revision suffix); harmless in practice (dpkg builds it fine),
-  but a purist would either drop the `-1` or switch source format --
-  left as-is since the task asked for a versioned entry and this isn't
-  headed for archive upload.
-- **A2A extra (a2a-sdk, uvicorn* already pulled in transitively by mcp,
-  starlette, cryptography) is deliberately NOT bundled** beyond what mcp
-  itself needs -- matches upstream's opt-in design. `proximo-a2a` ships as
-  a console script but errors with a friendly message until someone pip
-  installs the `[a2a]` extra into the venv by hand. Not exposed under
-  `/usr/bin` either way (only `debian/proximo.links` symlinks the plain
-  `proximo` command); the man page documents only what's actually reachable
-  from `/usr/bin`.
-- **The autopkgtest smoke test covers exactly one path**: `proximo doctor`
-  against an unreachable target. It does not exercise
-  `PROXIMO_ENABLE_EXEC` / ssh->pct, PBS/PMG/PDM configuration, multi-target
-  registries, or a reachable-but-under-privileged token (the "capability
-  gaps" branch of `doctor_check`) -- those would need either a real (or
-  faked-up) Proxmox API to talk to, which is out of scope for a
-  no-infrastructure autopkgtest, or dedicated unit tests (already covered
-  separately by `tests/test_doctor.py` et al in the upstream test suite,
-  not by this packaging pass).
-- **`dh_shlibdeps` warns** (not a lintian tag) that `pydantic_core`'s
-  compiled `.so` links against `libdl.so.2` without using any of its
-  symbols -- an artifact of how that wheel's Rust build was linked
-  upstream, not something this packaging introduced or can fix without
-  rebuilding the wheel.
+- `python3.X` is a real runtime dependency: the venv's `bin/python3` is a
+  symlink to `/usr/bin/python3.X`, not a copy, so it follows that interpreter's
+  point releases by itself. A new Debian default python3 (3.14, say) needs a
+  rebuild; the old package keeps depending on the old python3.X.
+- A version such as `0.59.0-1` on a `3.0 (native)` source is slightly non-canonical (native
+  packages conventionally carry no revision). Harmless; left as it is.
+- The CI job builds amd64 only.
 
-Transport (unchanged, already decided)
----------------------------------------
+Transport
+---------
 
-Proximo speaks MCP over **stdio**, launched by the MCP client on demand --
-no always-on service, no held-open port. An OPTIONAL daemon-mode unit
-(network transport) lives at `packaging/optional-daemon-mode.service.example`
-for anyone who wants one; it is NOT installed by default.
+Proximo speaks MCP over stdio, launched by the MCP client on demand: no
+always-on service, no held-open port. An optional daemon-mode unit lives at
+`packaging/optional-daemon-mode.service.example`; it is not installed.
 
 Deployment shapes (see the project README):
   - On the PVE host: PROXIMO_SSH_TARGET=local (direct pct; isolate the venv).

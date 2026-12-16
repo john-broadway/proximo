@@ -229,9 +229,11 @@ def _not_run() -> int:
     return EXIT_USAGE
 
 
-def parse_args(pairs: list[str]) -> dict[str, str]:
-    """`k=v` pairs. Values stay STRINGS: the vendor's schema decides types, not this parser."""
-    out: dict[str, str] = {}
+def parse_args(pairs: list[str]) -> dict[str, str | list[str]]:
+    """`k=v` pairs. Values stay STRINGS: the vendor's schema decides types, not this parser. A name
+    given more than once keeps EVERY value, in order, as a list: the last word never wins in silence
+    (#142 item 5). `repeats_checked` then holds a repeat to the parameters the vendor publishes as arrays."""
+    out: dict[str, str | list[str]] = {}
     for pair in pairs:
         key, sep, value = pair.partition("=")
         if not sep or not key:
@@ -239,8 +241,23 @@ def parse_args(pairs: list[str]) -> dict[str, str]:
             # verdict. Raising a refusal here made a typo exit 2 and read as "governance said
             # no", which is the one thing a calling script must be able to tell apart.
             raise ValueError(f"argument {rawdoor.said(pair)} is not k=v")
-        out[key] = value
+        kept = out.get(key)
+        if kept is None:
+            out[key] = value
+        elif isinstance(kept, list):
+            kept.append(value)
+        else:
+            out[key] = [kept, value]
     return out
+
+
+def repeats_checked(row: engine.Row, args: dict[str, str | list[str]]) -> None:
+    """A name given twice is the caller's mistake unless the vendor publishes it as an array: refused
+    before the wire, as syntax (exit 3), naming the parameter."""
+    for name, value in args.items():
+        if isinstance(value, list) and not engine.takes_repeats(row, name):
+            raise ValueError(f"{rawdoor.said(name)} is given more than once, and {row.address} takes it "
+                             "once: only a parameter the vendor publishes as an array repeats")
 
 
 def mint_main(argv: list[str]) -> int:
@@ -875,7 +892,26 @@ def _refused(e: ProximoError) -> int:
         _say(f"proximo-core: {e}")
         print(json.dumps({"code": unwritable.code_of(shape), **shape}, separators=(",", ":"), sort_keys=True))
         return EXIT_UNFINISHED
+    if isinstance(e, engine.ArgumentRefused):      # the caller's own value, outside what the vendor publishes
+        _say(f"usage: {e}")
+        return EXIT_USAGE
     _say(f"refused: {e}")
+    return EXIT_REFUSED
+
+
+def _address_of(ns: argparse.Namespace) -> str:
+    """The path as typed, or, when it has no leading slash and is exactly one published address with one (the
+    core decides: `engine.slashed`), that address. An undo's path is a capture id and is never taken for one."""
+    address = None if ns.method.lower() == "undo" else engine.slashed(ns.plane, ns.method, ns.path)
+    return ns.path if address is None else address
+
+
+def _refused_plan(out: dict[str, Any]) -> int:
+    """The exit of a plan that said no: 3 when it was the caller's own value, outside what the vendor
+    publishes (told by the plan's `refusal` kind, never by its sentence, as on a call), else 2."""
+    if out.get("refusal") == engine.ARGUMENT_VALUE:
+        _say(f"usage: {out['reason']}")
+        return EXIT_USAGE
     return EXIT_REFUSED
 
 
@@ -896,6 +932,7 @@ def _run(ns: argparse.Namespace) -> int:
         return _unencodable(e)
     # --plan WINS over --confirm, everywhere: a line that asks for the plan mutates nothing, whatever else it says.
     run = ns.confirm and not ns.plan
+    ns.path = _address_of(ns)
     if not _greeted(ns.method.upper() != "GET" and run and not ns.diagnose):   # a plan greets nobody
         return EXIT_USAGE
     try:
@@ -925,6 +962,7 @@ def _run(ns: argparse.Namespace) -> int:
             return EXIT_OK if run or ns.plan or out.get("status") != "plan" else _not_run()
         row = engine.resolve(ns.plane, ns.method, ns.path)
         args = parse_args(ns.args)
+        repeats_checked(row, args)
         # PLAN BY DEFAULT, AS ON EVERY OTHER DOOR. Until 2026-11-19 a bare mutation here RAN, the one door
         # where it did, and the README's "nothing moves without confirm" was false of it (the 2026-11-19
         # read). A mutation now runs only with --confirm; without it the plan is printed and nothing moves.
@@ -932,7 +970,7 @@ def _run(ns: argparse.Namespace) -> int:
             out = _asked_for(engine.plan(row, args, ns.path, cfg=cfg, detail=ns.fields))   # --fields: those named
             _answer(out)
             if not out["allowed"]:
-                return EXIT_REFUSED
+                return _refused_plan(out)
             return EXIT_OK if ns.plan else _not_run()
         out = engine.execute(row, args, path=ns.path, cfg=cfg, fields=ns.fields, since=ns.since, wait=ns.wait)
         _answer(out)

@@ -48,7 +48,7 @@ import httpx
 from proximo import __version__
 from proximo.core.doors import BANNER
 from proximo.core.doors.stdiofilter import FilteredStdout
-from proximo.core.engine import anchor, engine, memory, prompts, rawdoor, registry, search, unwritable
+from proximo.core.engine import anchor, engine, instructions, memory, prompts, rawdoor, registry, search, unwritable
 from proximo.core.engine import diagnose as diagnose_mod
 from proximo.core.engine import undo as restore_mod
 from proximo.core.engine.errors import ProximoError
@@ -114,10 +114,9 @@ def _execute(row: engine.Row, args: dict[str, Any], path: str,
         raise
     except (httpx.HTTPStatusError, httpx.TransportError) as e:
         # THE VENDOR'S ERROR CARRIES THE ESTATE'S ADDRESS. httpx builds its message from the
-        # request URL, so a 403 or a refused connection names host, port and path. On mcp 1.x
-        # that text reached the client verbatim; on 2.x the SDK replaced it with a bare tool
-        # name. Neither is the door's words: strip the locators and keep the reason, as the
-        # shell door does.
+        # request URL, so a 403 or a refused connection names host, port and path. The SDK
+        # replaces that text with a bare tool name, which is not the door's words: strip the
+        # locators and keep the reason, as the shell door does.
         raise _wire_error(e) from e
     except RuntimeError as e:
         if type(e) is not RuntimeError:   # a RecursionError is no configuration: never said as one
@@ -202,9 +201,11 @@ def _tokens_of(path: str) -> set[str]:
 
 
 def _resolve_words(tool: str, plane: str, method: str, path: str) -> tuple[str, dict[str, Any] | None]:
-    """A PATH STARTS WITH A SLASH; ANYTHING ELSE IS WORDS TO FIND. Plan and read both take words, so
-    one place says how: (the path, None) when the argument was a path; (the address, the find answer)
-    when the words named exactly one; ("", the find answer) when several matched or the one is only
+    """A PATH STARTS WITH A SLASH; ANYTHING ELSE IS WORDS TO FIND, unless a slash in front of them makes
+    exactly one published address of a READ (`cluster/resources`: `engine.slashed`), which is then that path; a
+    write's slashless path is refused as malformed. Plan and
+    read both take words, so one place says how: (the path, None) when the argument was a path; (the address,
+    the find answer) when the words named exactly one; ("", the find answer) when several matched or the one is only
     a choice; a refusal when none did. The words never reach the spelling gate as a path.
 
     A READ FAILS CLOSED ON A VERB FOR A MUTATION: "delete cluster nextid" must not come back as a GET
@@ -214,6 +215,12 @@ def _resolve_words(tool: str, plane: str, method: str, path: str) -> tuple[str, 
     rawdoor.check_input("path" if path.startswith("/") else "words", path)
     if path.startswith("/"):
         return path, None
+    if (address := engine.slashed(plane, method, path)) is not None:
+        return address, None        # with a slash in front, the words are exactly one published address
+    if method.upper() != "GET" and "/" in path and not any(c.isspace() for c in path):
+        # A WRITE names its exact path, leading slash and all: a slashless one is the malformed path `call`
+        # refuses, in the same words, never an address read into it.
+        rawdoor.reject_malformed(path, allow_placeholders=True)
     words = [w for w in path.split() if w and w.upper() != method]
     if not words:
         raise ProximoError(f"give {tool} a /path or words to find")
@@ -455,7 +462,7 @@ def build_server(name: str = "proximo", *, words: Words = NO_WORDS, admit: Any =
     except ImportError as e:
         raise ProximoError(_HELP) from e
     # The operator's instructions (`core.instructions`): text in `initialize`, read by nothing here.
-    server = make_server(name, __version__, instructions=words.instructions, admit=admit)
+    server = make_server(name, __version__, instructions=instructions.served(words.instructions), admit=admit)
     ro = tool_annotations_kwargs(read_only=True)
     rw = tool_annotations_kwargs(read_only=False)
 

@@ -14,7 +14,7 @@ Consumed by:
   - scripts/release.sh                 (set_version on release)
   - .github/workflows, .gitea/workflows (python scripts/version_tools.py check)
 
-Stdlib only — tomllib ships on the project's Python floor (>=3.12).
+Stdlib only — tomllib ships on the project's Python floor (>=3.13).
 """
 from __future__ import annotations
 

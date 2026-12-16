@@ -42,9 +42,14 @@ TOKEN_PATH_ENV = "PROXIMO_TOKEN_PATH"  # noqa: S105 -- env var NAME; shared with
 BASE_URL_ENV = "PROXIMO_API_BASE_URL"    # the env box's identity beside its token file
 
 
+#: The reason of the arm gate on a box with no arm pattern: every mutation is refused, and nothing is paired.
+NO_PATTERN = "arm pattern not configured"
+
+
 @dataclass(frozen=True)
 class ArmGateState:
-    """``enforced`` False => the operator does not use the arm pattern; ``armed`` is then moot.
+    """``enforced``: the gate is standing. It always is: with no arm pattern configured every mutation is refused
+    (``armed`` False), which is the gate enforcing, not absent.
 
     ``reason`` is a short, non-secret explanation for the ledger and the refusal text. It names
     file *conditions* only — never a path's contents.
@@ -180,7 +185,7 @@ def served_id(cfg: Any) -> str | None:
         return cred["user"] if live else None
     if kind != "token":
         return None
-    head = cred.decode("utf-8", "replace").lstrip("﻿").split("\n", 1)[0].strip()
+    head = cred.decode("utf-8", "replace").lstrip("\ufeff").split("\n", 1)[0].strip()
     head = head.split("=", 1)[0].split(":", 1)[0]
     return head if TOKEN_ID.fullmatch(head) else None
 
@@ -200,7 +205,7 @@ def _pmg_user(cfg: Any) -> str | None:
     if kind != "token":
         return None
     user, _, password = cred.decode("utf-8", "replace").partition("\n")
-    user, password = user.strip().lstrip("﻿"), password.strip()
+    user, password = user.strip().lstrip("\ufeff"), password.strip()
     return user if password and "\n" not in password and PMG_USER.fullmatch(user) else None
 
 
@@ -305,7 +310,9 @@ def arm_state(cfg: Any | None = None) -> ArmGateState:
                        "entry; the default box's arm never authorizes another box")
 
     if not arm_source:
-        return ArmGateState(enforced=False, armed=False, reason="arm pattern not configured")
+        # With no arm configured the engine refuses every mutation (`engine.verdict` asks only `armed`): the gate is
+        # standing, so it is enforced; "not enforced" is never said of a refusal.
+        return ArmGateState(enforced=True, armed=False, reason=NO_PATTERN)
 
     # `x == x` is not authority: one path for both sides would report ARMED forever, silently.
     if token_path and _same_path(token_path, arm_source):

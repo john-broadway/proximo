@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -265,8 +266,7 @@ def test_sigterm_ends_the_door_through_its_way_out(door):
 
 def test_an_unencodable_argument_still_gets_no_answer_and_the_door_goes_on(door):
     """What it got before the filter, from the SDK, with or without the filter: no answer for that id, and the door
-    answers the next call. mcp 2.x writes nothing for the line; mcp 1.x writes one log notification, "Internal
-    Server Error"."""
+    answers the next call. the SDK writes nothing for the line."""
     client, vendor = door
     client.send(b'{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"proximo_read",'
                 b'"arguments":{"plane":"pve","path":"/nodes/pve1/status","args":{"type":"a\\ud800b"}}}}\n')
@@ -466,11 +466,26 @@ def test_sigterm_ends_the_door_inside_its_bound_while_another_process_holds_the_
     assert not [r for r in _rows(client.audit) if r.get("action") == "session_end"]
 
 
+def _sigterm_taken(pid: int) -> None:
+    """Wait until the kernel has handed the SIGTERM just sent to the process (its handler has run and written its byte).
+    Linux holds one pending standard signal, not two: a second sent while the first still waits is lost, and the door
+    then sees one. So the second is sent only after the first is no longer pending."""
+    end = time.monotonic() + 30
+    while True:
+        status = Path(f"/proc/{pid}/status").read_text()
+        pending = [int(line.split()[1], 16) for line in status.splitlines()
+                   if line.startswith(("ShdPnd:", "SigPnd:"))]
+        if not any(mask & (1 << (signal.SIGTERM - 1)) for mask in pending):
+            return
+        assert time.monotonic() < end, "the first SIGTERM was never taken"
+        time.sleep(0.001)
+
+
 def test_two_quick_sigterms_still_leave_session_end(door):
-    """The first SIGTERM is waiting for a PUT at the vendor when the second comes, 5 ms later: the door ends without
-    waiting for it, inside its bound, with `session_end` as its last row. The PUT's outcome row is what a second
-    SIGTERM gives up: had the door waited, the PUT (2.5 s, inside the calls' 3 s) would have written it. No tight
-    time is asserted: under load the way out is slower, and the property is the rows."""
+    """The first SIGTERM is waiting for a PUT at the vendor when the second comes (sent once the door has taken the
+    first): the door ends without waiting for it, inside its bound, with `session_end` as its last row. The PUT's
+    outcome row is what a second SIGTERM gives up: had the door waited, the PUT (2.5 s, inside the calls' 3 s) would
+    have written it. No tight time is asserted: under load the way out is slower, and the property is the rows."""
     client, vendor = door
     vendor.put_delay = 2.5
     client.send({"jsonrpc": "2.0", "id": 954, "method": "tools/call", "params": {"name": "proximo_call", "arguments": {
@@ -478,7 +493,7 @@ def test_two_quick_sigterms_still_leave_session_end(door):
         "wait": 0}}})
     _executing(client)
     client.proc.send_signal(signal.SIGTERM)
-    time.sleep(0.005)
+    _sigterm_taken(client.proc.pid)         # the door has the first; the second is a second, however slow the box
     client.proc.send_signal(signal.SIGTERM)
     code, took = _ends(client, _bound() + 10)
     rows = _rows(client.audit)

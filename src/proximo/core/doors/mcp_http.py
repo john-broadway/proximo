@@ -1,10 +1,10 @@
 """Proximo MCP-over-streamable-HTTP face — the MCP protocol itself, served over the network.
 
-The stdio server IS MCP; this face serves the SAME FastMCP instance over the MCP Streamable HTTP
+The stdio server IS MCP; this face serves the SAME MCPServer instance over the MCP Streamable HTTP
 transport (the SDK's native ``streamable_http_app()``), for the distributed MCP clients (Claude
 Desktop/Code on another machine, web clients) that would otherwise need a third-party stdio→HTTP
 bridge. Those bridges sit OUTSIDE Proximo's perimeter: whatever auth/rebind/CSRF posture exists is
-then the bridge's, not Proximo's (upstream FR #25). Here every call lands on the caller's FastMCP
+then the bridge's, not Proximo's (upstream FR #25). Here every call lands on the caller's MCPServer
 ``instance`` itself (the 0.44 entry hands in ``server.mcp``; the core door hands in its own): the
 identical tool registry, trust spine (PLAN-by-default, PROVE, UNDO, the gates), and Proxmox token
 scope a stdio client gets. There is no adapter layer at all, not even a dispatch, so this face
@@ -85,8 +85,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
     # guard_middleware stack below covers both of its checks — TrustedHost validates Host (rebind),
     # the CSRF guard validates Origin + Content-Type — so the SDK layer is disabled rather than fed
     # a second, driftable copy of the allowlist. (Its POST Content-Type check stays on either way.)
-    # Per-major wiring (1.x settings mutation + its cached-manager reset / 2.x kwargs) lives in
-    # mcpcompat.streamable_http_app.
+    # The SDK wiring lives in mcpcompat.streamable_http_app.
     app = compat_streamable_http_app(
         instance, path=_MCP_PATH, stateless=stateless,
         json_response=json_response,
@@ -105,7 +104,7 @@ def build_app(url: str | None = None, *, token: str | None = None,
     # protected protocol endpoint — POST message, GET SSE stream, DELETE session.)
     stack = guard_middleware(
         url, face="MCP-HTTP", token=token,
-        protect=lambda path: path.rstrip("/") == _MCP_PATH,
+        protect=guard.everything_but("/healthz"),     # every other path, known or not, meets the bearer
         # MCP streamable HTTP is JSON-RPC over HTTP — same 401 body shape as the A2A face.
         unauthorized_body={"jsonrpc": "2.0", "id": None,
                            "error": {"code": -32001, "message": "unauthorized"}},
