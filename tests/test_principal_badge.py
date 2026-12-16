@@ -258,7 +258,7 @@ def test_pin_dir_group_writable_refused(pin_dir):
     """A group-writable pin dir (0o775) must be refused — not just world-writable."""
     d, _pem = pin_dir
     os.chmod(d, 0o775)  # noqa: S103 -- deliberately permissive, proving load_pins refuses it
-    with pytest.raises(RuntimeError, match="group- or world-writable"):
+    with pytest.raises(RuntimeError, match="group- or world-writable — refusing; `chmod go-w` it"):
         load_pins(d)
 
 
@@ -297,7 +297,7 @@ def test_group_or_world_writable_pin_file_is_refused(tmp_path):
     (tmp_path / "fleet-7.jwk").write_text(json.dumps(public_jwk(_keypair_pem(), "fleet-7")))
     os.chmod(tmp_path / "fleet-7.jwk", 0o666)  # noqa: S103 -- the loose mode IS the thing under test
     os.chmod(tmp_path, 0o755)  # noqa: S103 -- a TIGHT dir, so only the file mode can fail it
-    with pytest.raises(RuntimeError, match="writable"):
+    with pytest.raises(RuntimeError, match="pin file .* is group- or world-writable — refusing; `chmod go-w` it"):
         load_pins(str(tmp_path))
 
 

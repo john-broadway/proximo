@@ -526,3 +526,122 @@ def test_a_signed_point_of_zero_that_names_a_kind_is_refused(tmp_path, monkeypat
     _cold(monkeypatch)
     open_ledger(cfg).record("core.execute", target="/after")
     assert L.detect_mode(cfg.audit_log_path, led.key) == "keyed"
+
+
+_DAMAGED = pytest.mark.parametrize("tail", [
+    '{"action": "x", "target": "café'.encode()[:-1],   # a write cut inside a character
+    b"[" * 200_000,                                     # nested past the recursion limit
+    b"1" * 5000,                                        # past the int digit limit
+    json.dumps({"entry_hash": "é" * 64, "alg": "hmac-sha256"}, ensure_ascii=False).encode() + b"\n",
+    b'{"entry_hash": "\xff", "alg": "hmac-sha256"}\n',     # _hash() encodes the head as ASCII
+], ids=["torn-character", "deep", "long-int", "non-ascii-hash", "non-utf8-hash"])
+
+
+@_DAMAGED
+def test_a_torn_or_hostile_tail_does_not_stop_the_next_row(tmp_path, tail):
+    # 2026-12-15: each tail raised on every record() after it (and head(), all but the non-ascii hash), so one row a
+    # crash cut short stopped the ledger for good; verify() already read the same bytes as a broken row
+    led = AuditLedger(str(tmp_path / "audit.log"), key=b"k" * 32)
+    first = led.record("core.execute", target="/before")
+    with open(led.path, "ab") as f:
+        f.write(tail)
+    assert _backward(led.path)[0] == first["entry_hash"]
+    assert led.head() == first["entry_hash"]
+    after = led.record("core.execute", target="/after")
+    assert after["prev_hash"] == first["entry_hash"]
+    assert led.head() == after["entry_hash"]
+
+
+
+@_DAMAGED
+def test_a_damaged_row_does_not_stop_a_restart_or_audit_entries(tmp_path, monkeypatch, tail):
+    # 2026-12-15: with the next row written, the damaged one sits mid-file, and detect_mode (every door
+    # start), audit_entries and parse_lines still read it strictly: a torn character, deep nesting or a
+    # long int raised out of each, so the door that kept writing could not start again
+    cfg = LedgerConfig(audit_log_path=str(tmp_path / "audit.log"))
+    open_ledger(cfg).record("core.execute", target="/before")
+    with open(cfg.audit_log_path, "ab") as f:
+        f.write(tail + b"\n5\n")                    # and a row that is JSON but not an entry
+    open_ledger(cfg).record("core.execute", target="/after")
+    _cold(monkeypatch)
+    open_ledger(cfg).record("core.execute", target="/restarted")
+    try:
+        readable = not tail.decode("utf-8").startswith(("[", "1"))   # text, and not too deep or too long to parse
+    except UnicodeDecodeError:
+        readable = False
+    if readable:
+        assert [e["target"] for e in L.read_entries(path=cfg.audit_log_path)["entries"]][:2] == ["/restarted", "/after"]
+    else:   # audit_entries refuses a ledger it cannot read (README claim c6): a ValueError, never a traceback
+        with pytest.raises(ValueError):
+            L.read_entries(path=cfg.audit_log_path)
+    assert [e["target"] for e in L.parse_lines(L._read_rows(cfg.audit_log_path)) if "target" in e][-1] == "/restarted"
+    assert not AuditLedger(cfg.audit_log_path, key=open_ledger(cfg).key).verify().ok
+
+def test_a_row_written_while_a_seal_runs_is_kept(tmp_path, monkeypatch):
+    # 2026-12-15: a door that opened the ledger between the seal's rename and its os.replace made a log
+    # of its own, wrote its row, and returned; the replace then took the path and the row was gone, both
+    # chains still verifying. Four doors starting on an unkeyed log lost a row in 3 of 200 runs.
+    import threading
+    log = str(tmp_path / "audit.log")
+    legacy = AuditLedger(log)
+    for i in range(3):
+        legacy.record("core.execute", target=f"/old{i}")
+    key = b"k" * 32
+    racer: list[threading.Thread] = []
+    real_replace = os.replace
+
+    def replace(src, dst):
+        if dst == log and not racer:              # inside the window: the old log is renamed away
+            t = threading.Thread(target=lambda: AuditLedger(log, key=key).record("core.execute", target="/racer"))
+            racer.append(t)
+            t.start()
+            t.join(timeout=1.0)                   # unheld, it writes its row here and is done
+        real_replace(src, dst)
+    monkeypatch.setattr(L.os, "replace", replace)
+    archive, _ = L.seal_and_rotate(log, key)
+    racer[0].join(timeout=10)
+    assert archive and not racer[0].is_alive()
+    targets = [json.loads(r)["target"] for r in L._read_rows(log) if r.strip()]
+    assert "/racer" in targets
+    assert AuditLedger(log, key=key).verify().ok
+
+
+@pytest.mark.parametrize("plant", ["directory", "symlink"])
+def test_a_thing_planted_at_the_seal_lock_costs_the_hold_never_the_row(tmp_path, plant):
+    # the seal opens <log>.lock with O_NOFOLLOW and fails on the same plant, so no seal runs to wait on
+    led = AuditLedger(str(tmp_path / "audit.log"), key=b"k" * 32)
+    lock = tmp_path / "audit.log.lock"
+    lock.mkdir() if plant == "directory" else lock.symlink_to(tmp_path / "elsewhere")
+    led.record("core.execute", target="/x")
+    v = led.verify()
+    assert v.ok and v.entries == 1
+    assert not (tmp_path / "elsewhere").exists()
+
+
+def test_a_row_whose_entry_hash_is_not_ascii_is_named_not_raised(tmp_path):
+    # 2026-12-15: compare_digest raises TypeError on a non-ASCII str, so one edited row stopped both
+    # verify() and verify_chain() instead of naming the line that was altered
+    key = b"k" * 32
+    led = AuditLedger(str(tmp_path / "audit.log"), key=key)
+    led.record("core.execute", target="/a")
+    led.record("core.execute", target="/b")
+    rows = L._read_rows(led.path)
+    row = json.loads(rows[1])
+    row["entry_hash"] = "é" * 64
+    rows[1] = json.dumps(row, ensure_ascii=False)
+    with open(led.path, "w", encoding="utf-8") as f:
+        f.write("\n".join(rows))
+    for v in (led.verify(), L.verify_chain(led.path, key)):
+        assert not v.ok and v.broken_at == 2 and "entry_hash mismatch" in (v.reason or "")
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="needs root to make a file another user's")
+def test_root_writing_a_row_leaves_the_seal_lock_the_logs_owner(tmp_path):
+    # 2026-12-15: every row now opens <log>.lock, so `sudo proximo doctor` left it root's 0600 and the
+    # service user's next seal raised PermissionError opening it; only a seal made the lock before
+    led = AuditLedger(str(tmp_path / "audit.log"), key=b"k" * 32)
+    led.record("core.execute", target="/service")
+    os.chown(led.path, 65534, 65534)
+    led.record("core.execute", target="/by-root")
+    st = os.stat(led.path + ".lock")
+    assert (st.st_uid, st.st_gid) == (65534, 65534)
