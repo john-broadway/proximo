@@ -8,6 +8,8 @@ All notable changes to Proximo. Format loosely follows Keep a Changelog; version
 
 **Six example runbooks drop a stale aside.** `backup_coverage`, `backup_failures`, `cert_expiry`, `snapshot_hygiene`, `storage_capacity` and `update_check` said "(fields= on an empty list is refused)". Since v0.59.0 `--fields` on an empty list answers `[]`, so the aside is gone. The rule around it stays: read a list plain first, and an empty list ends there.
 
+**An example runbook for guest-agent coverage.** `packaging/runbooks/guest_agent_coverage.md` is read-only: for every VM (templates left out) it reads whether the QEMU guest agent is on in the config the VM runs with (`current=1`, so a change waiting for a restart does not count), and says when a VM's backups do not freeze its filesystems. For a running VM with the agent on it reads `agent/info`: an answer means the agent answers, the vendor's "QEMU guest agent is not running" means it does not, and a refusal (Proximo's agent lane closed for that VM, or the token) or any other failure is unread, never no. A VM on a node that is not online is unread whatever status the list still shows for it (measured: a stopped node's VM stayed `running`). It never asks for the lane to be opened, and uses only whether the agent answered, never its text.
+
 ## [0.59.0] — 2026-12-16
 
 **Proximo supports mcp 2.x only.** Installs pinned to mcp 1.x are no longer supported. The dependency is now `mcp>=2.3.0,<3` (it was `mcp>=1.24,<3`); the 1.x code paths, the 1.x CI legs and the 1.x smoke leg are deleted. Proximo follows the latest major of the official SDK. The lockfile and every export already ran on 2.x, so only an environment that held mcp below 2.3.0 must upgrade it.
