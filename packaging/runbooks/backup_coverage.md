@@ -2,7 +2,7 @@
 
 plane: pve
 
-Reads only: never write. Lists: read plain first, and an empty list ends there (fields= on an empty list is refused). Otherwise read again with the fields named. An answer that fails or is refused is unread.
+Reads only: never write. Lists: read plain first, and an empty list ends there. Otherwise read again with the fields named. An answer that fails or is refused is unread.
 
 1. GET /cluster/backup-info/not-backed-up (fields=vmid). Unread: stop. These guests are selected by no backup job (whether jobs are enabled is not checked). Drop templates the operator does not count.
 2. GET /cluster/resources with type=vm (fields=vmid,template). Unread: stop. Templates count only if the operator says so.
