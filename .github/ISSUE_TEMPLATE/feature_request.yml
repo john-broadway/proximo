@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Proximo aims for a least-privilege, audited, trustworthy surface. Features that weaken
-        the safe defaults are unlikely to land — but a well-scoped, opt-in, audited capability
+        Proximo aims for a least-privilege, trustworthy surface with each call on the ledger. Features that weaken
+        the safe defaults are unlikely to land — but a well-scoped, opt-in capability with each call on the ledger
         is genuinely welcome.
   - type: textarea
     id: problem
@@ -28,4 +28,4 @@ body:
     attributes:
       label: Safety
       options:
-        - label: This keeps the safe defaults (API-only by default, exec opt-in, every mutation planned + audited)
+        - label: This keeps the safe defaults (API-only by default, exec opt-in, every mutation planned and on the ledger)

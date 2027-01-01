@@ -1,28 +1,36 @@
 #!/usr/bin/env python3
-"""Release leak-audit — model the PUBLIC publish transform and refuse to leak internal infra.
+"""Release leak-audit: model the PUBLIC publish transform and refuse to leak internal infra.
 
 Proximo publishes to GitHub by attaching the FULL local tree to `github/main` via
-`git commit-tree` (curated orphan, fast-forward only). Nothing scans that synthetic tree:
-gitleaks (CI) and the global pre-push hook see the real branch you push, not the commit-tree
-that actually becomes the public commit. So a file that is legitimately tracked-but-internal
-— e.g. `.gitea/` CI for the self-hosted forge, which carries the internal forge hostname —
-sails straight into the public commit untouched.
+`git commit-tree` (curated, fast-forward only). A pre-push hook does not scan that synthetic tree:
+it sees the real branch you push, not the commit-tree
+that becomes the public commit. Without this tool, a file that is legitimately tracked but internal
+goes straight into the public commit. An example is the `.gitea/` CI, which can carry the internal
+gitea hostname.
 
-This tool models that transform. It (1) STRIPS paths that must never be public (`.gitea/` —
-the public mirror uses `.github/`), and (2) scans the kept files for internal-infra leak
-shapes (RFC1918 IPs, internal-TLD hostnames, absolute `/root` paths, credential token shapes),
-plus two INTERNAL-ONLY denylists (site-specific identifiers, and rival handles/products whose
-competitive analysis is internal strategy), with an allowlist for documented example values.
-Patterns are GENERIC and the denylists live under a deny prefix — this file is itself public,
-so it names no real infrastructure and no competitor.
+This tool models that transform. It STRIPS paths that must never be public, such as `.gitea/` (the
+public mirror uses `.github/`). Then it scans the kept files for:
 
-Stdlib only (runs anywhere, no install — same discipline as version_tools.py).
+- internal-infra leak shapes (RFC1918 IPs, internal-TLD hostnames, absolute `/root` paths, credential
+  token shapes);
+- the site-specific identifiers of an INTERNAL-ONLY denylist;
+- the rival handles/products of a second INTERNAL-ONLY denylist, whose competitive analysis is
+  internal strategy.
+
+An allowlist exempts documented example values. Patterns are GENERIC and the denylists live under a
+deny prefix: this file is itself public, so it names no real infrastructure and no competitor.
+
+Stdlib only (runs anywhere, no install, like version_tools.py).
 
 CLI:
   release_leak_audit.py audit [ref]       Report what would publish; exit 1 if any leak remains.
   release_leak_audit.py build-tree [ref]  Print a clean tree SHA (deny paths stripped) for
                                           `git commit-tree`, but ONLY if the kept files are
                                           leak-clean (fail-closed). Stdout = the SHA, nothing else.
+  release_leak_audit.py ref-scan <commit> [base]
+                                          Judge a commit that is not on main by the same rules: the
+                                          files that it changes against `base` (default origin/main).
+                                          Exit 1 if it has an internal-only path or a leak.
 """
 from __future__ import annotations
 
@@ -38,45 +46,40 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # Paths that legitimately live in the internal repo but must NEVER reach the public mirror.
-# `.gitea/` = self-hosted-forge CI (names the internal forge host).
-# `docs/plans/` + `docs/specs/` = our engineering design docs (design memos + build-records). They
-# expose internal reasoning and self-identified soft spots and rot in public; the value to a USER is
-# low (the user-facing surface is README/CHANGELOG/TOOLS/LICENSE/demo). Kept internal by John's call
-# 2026-07-13 — the same principle already applied to POSITIONING/LANDSCAPE/ROADMAP/CEILING below.
-# (`docs/plans/internal/` — the lab build-records — is subsumed by the `docs/plans/` prefix.)
-# `docs/internal/` = the internal-strategy docs (LAB/CEILING/LANDSCAPE/POSITIONING/ROADMAP, relocated
-# from root 2026-07-16) plus any future addition to that directory — prefix-denied so the whole
-# directory is stripped, not just today's five basenames.
+# `.gitea/` = the CI of the self-hosted gitea (it can name the internal host).
+# `docs/plans/` + `docs/specs/` = engineering design docs (design memos + build-records). They
+# hold internal reasoning and go stale; the value to a USER is
+# low (the user-facing surface is README/CHANGELOG/TOOLS/LICENSE/demo).
+# `docs/internal/` = the internal-strategy docs (LAB/CEILING/LANDSCAPE/POSITIONING/ROADMAP) and each
+# other file of that directory: the prefix strips the whole
+# directory, not only the basenames below.
 DENY_PREFIXES: tuple[str, ...] = (".gitea/", "docs/plans/", "docs/specs/", "docs/internal/")
 # Denied by BASENAME (matches anywhere in the tree, not just root) = internal-only docs the public
 # mirror must NOT carry. `CLAUDE.md` = dev-memory. POSITIONING/LANDSCAPE/ROADMAP/CEILING/LAB = internal
-# strategy: competitive playbook, field survey, frozen design-thesis roadmap, and the addressable-surface
-# ceiling — never the public surface (they expose the moat analysis + self-identified soft spots + the
-# build-out map, and rot in public). The public set is user-facing (README/CHANGELOG/LICENSE/demo);
-# strategy + build-record stay on the internal mirror. These five now live under `docs/internal/`
-# (covered by the prefix above); kept here too as belt-and-suspenders basename matching in case a
-# copy ever lands outside that directory.
+# strategy, never the public surface. The public set is user-facing (README/CHANGELOG/LICENSE/demo);
+# strategy + build-record stay on the internal mirror. These five live under `docs/internal/`
+# (covered by the prefix above); the basename match also covers a
+# copy that lands outside that directory.
 DENY_BASENAMES: tuple[str, ...] = ("CLAUDE.md", "POSITIONING.md", "LANDSCAPE.md", "ROADMAP.md",
                                    "CEILING.md", "LAB.md")
-# Denied by EXACT PATH. `scripts/reach.py` + `tests/test_reach.py` = internal tooling hardcoded to our
-# own accounts, of no use to an adopter; kept internal by John's call 2026-08-13. The test rides with
-# the module because it imports it. By path, never by basename: 0.49.0's restored `core/engine/reach.py` (the
-# reach grant) shares the name, and a basename deny stripped it from the public tree, a red CI.
-DENY_PATHS: tuple[str, ...] = ("scripts/reach.py", "tests/test_reach.py")
+# Denied by EXACT PATH: a file that is of no use to a person who clones the public tree. By path, never by
+# basename: a file of the product can have the same name, and a basename deny strips it from the public
+# tree too. The list is empty now.
+DENY_PATHS: tuple[str, ...] = ()
 
 # Site-specific internal identifiers (bare node/host names with no generic leak-shape) that must
-# never publish. Sourced from this INTERNAL-ONLY file — it lives under a deny prefix, so it is
-# stripped from the public mirror and can safely name real infra while THIS public tool names none.
+# never publish. Sourced from this INTERNAL-ONLY file: it lives under a deny prefix, so it is
+# stripped from the public mirror. It can safely name real infra while THIS public tool names none.
 DENY_LITERALS_FILE = ".gitea/leak-deny.txt"  # leak-audit: allow
 
 # Rival handles/products whose competitive analysis is internal strategy (see docs/internal/LANDSCAPE)
 # and must never surface in public copy. Same design as the literals file: INTERNAL-ONLY, under a deny
 # prefix, so it is stripped from the public mirror and THIS public tool names no competitor. The
 # generic ecosystem tools users legitimately reference (Terraform, Ansible, proxmoxer, …) are NOT
-# listed — only distinctive tokens with low false-positive risk belong here.
+# listed: only distinctive tokens with low false-positive risk belong here.
 COMPETITOR_DENY_FILE = ".gitea/competitor-deny.txt"  # leak-audit: allow
 
-# Generic leak-shape patterns. No real infra literals — this file ships publicly.
+# Generic leak-shape patterns. No real infra literals: this file ships publicly.
 _RFC1918 = re.compile(
     r"\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
     r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
@@ -97,10 +100,13 @@ _TOKEN = re.compile(
     r"|AKIA[0-9A-Z]{16})\b"
 )
 
-# Characters a reader cannot see and a reviewer cannot read past: the bidi controls that reorder what is shown
-# (U+202A-U+202E, U+2066-U+2069, U+061C, U+200E/F), the zero-width and joiner marks (U+200B-U+200D, U+2060-U+2064),
-# the soft hyphen, the Mongolian vowel separator, the byte-order mark and the tag characters. Written as
-# escapes so this file holds none of them. A BOM is allowed ONLY as the first character of a file.
+# Characters a reader cannot see and a reviewer cannot read past:
+# - the bidi controls that reorder what is shown (U+202A-U+202E, U+2066-U+2069, U+061C, U+200E/F);
+# - the zero-width and joiner marks (U+200B-U+200D, U+2060-U+2064);
+# - the line separator and the paragraph separator (U+2028, U+2029);
+# - the soft hyphen, the Mongolian vowel separator, the byte-order mark and the tag characters.
+#
+# Written as escapes so this file holds none of them. A BOM is allowed ONLY as the first character of a file.
 _HIDDEN = re.compile("[\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u061c\u00ad\u180e\ufeff"
                      "\U000e0000-\U000e007f]")
 
@@ -112,16 +118,14 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 # A PUBLISHED file citing a path this audit STRIPS sends a public reader to a file that does not
-# exist for them. The audit already knows both halves — kept and stripped — and never compared
-# them, so the class recurred: on 2026-08-17 four such citations were shipping inside the wheel
-# (memory.py, wiki.py, a2a/signing.py, tools/pdm_fleet.py) and a sweep closed two of them while
-# leaving the rest. A sweep is not a mechanism; this is.
+# exist for them. The audit knows both halves (kept and stripped), so it compares
+# them on every run.
 #
-# Built FROM DENY_PREFIXES so it can never drift from what is actually stripped, and it requires a
+# The prefixes repeat DENY_PREFIXES: a change to one needs the same change to the other. The pattern requires a
 # real filename after the prefix: a line that merely names the directory (this module's own
 # DENY_PREFIXES tuple, prose about `docs/plans/`) is not a citation and must not fire.
-# Honest citations are exempt by saying so on the line — "internal-only", "not in the public tree"
-# — because a reader told the path is internal was never misled. Fixture lines that must embed
+# Honest citations are exempt by saying so on the line ("internal-only", "not in the public tree").
+# Such a line tells the reader that the path is internal. Fixture lines that must embed
 # such a path use the same ALLOW_MARKER as every other pattern here, which the audit REPORTS
 # rather than silently honoring.
 _INTERNAL_CITED = re.compile(
@@ -156,43 +160,36 @@ ALLOW_MARKER = "leak-audit: allow"
 
 # Documented, benign example values that legitimately appear in public docs / smokes.
 #
-# PREFIX-matched, and safe to prefix-match because these are RESERVED-FOR-DOCUMENTATION ranges
-# (RFC 5737 / RFC 2606). No real infrastructure can be numbered here, so exempting the whole
+# Matched as a PART of the token. That is safe for the RESERVED-FOR-DOCUMENTATION ranges and domains
+# (RFC 5737 / RFC 2606): no real infrastructure can be numbered here, so exempting the whole
 # range exempts nothing that could ever be a leak.
 ALLOW_PREFIX: tuple[str, ...] = (
     "192.0.2.", "198.51.100.", "203.0.113.",   # RFC 5737 documentation IP ranges
     ".example.", "example.com", "your-node",    # RFC 2606 example domains / sanctioned placeholders
-    "proxmox.lan",                              # generic example host in a2a-auth allowed-hosts test
 )
 
 # EXACT-matched, one full address per entry. These are REAL private ranges (RFC 1918) used as
-# examples in docstrings, fixtures and smokes — and a real deployment is numbered in exactly these
-# ranges, so a prefix here would be a hole, not an exemption.
-#
-# It WAS a hole. Until 2026-08-01 this list carried the bare prefixes `10.0.0.`, `192.168.` and
-# `172.16.`, and `_allowed()` matched by SUBSTRING — so ANY full address inside 192.168.0.0/16
-# passed as allowed and the entire space was exempt anywhere in the public tree, `.md`, `.py` and
-# `.cast` alike. The audit's CLEAN verdict was true but carried no evidence about that range: it
-# structurally could not fire. Found by an adversarial pass on the demo assets, not by a leak.
-# (No example address is written here — this file scans itself.)
+# examples in docstrings, fixtures and smokes. A real deployment is numbered in exactly these
+# ranges, so a prefix here would be a hole, not an exemption: it exempts EVERY address of its range
+# anywhere in the public tree, and a CLEAN verdict then says nothing about that range.
+# (No example address is written in this comment: this file scans itself.)
 #
 # Adding an entry here means: this exact address is an example and will never be real infra. If a
-# new fixture needs one, add the full address — never a prefix, never a range.
+# new fixture needs one, add the full address, never a prefix, never a range.
 ALLOW_EXACT: frozenset[str] = frozenset({
-    # docstring CIDR/gateway examples (blast, firewall, network, pmg, sdn_routing, TOOLS.md)
+    # CIDR and gateway examples
     "10.0.0.0", "10.0.0.1", "10.0.0.5", "10.0.0.6", "10.0.0.7", "10.0.0.9",
     "10.0.0.10", "10.0.0.20",
     "172.16.0.0", "172.16.5.4",
     "192.168.0.0", "192.168.0.99", "192.168.1.0", "192.168.1.1",
-    # live-smoke SDN fixtures + the a2a allowed-host fixture
+    # SDN examples + the allowed-host fixture of the REST door's test
     "10.99.99.0", "10.99.99.1", "10.99.99.2", "10.99.99.5", "10.1.2.3",
-    # Example HOSTNAMES on the internal TLDs the host pattern grew 2026-08-10. EXACT-matched (not
-    # prefix) on purpose: a prefix would also clear any longer host that merely ends in the same
-    # label, and a leading-dot prefix does not even clear its own bare token — so a prefix entry
-    # here sprang the scanner on this very file. Each below is a full example host from a tracked
-    # fixture (realm-config, mappings, and the pmg/pve cert-fingerprint tests). Proven both ways in
-    # tests/test_release_leak_audit.py: a REAL internal host flags, these examples do not. (This
-    # comment names no host literal on those TLDs on purpose — writing one would trip this scanner.)
+    # Example HOSTNAMES on the internal TLDs of the host pattern. EXACT-matched (not
+    # a part) on purpose: a part would also clear any longer host that merely ends in the same
+    # label. Each below is a full example host. Proven both ways in
+    # tests/repository/test_the_release_leak_audit_models_the_public_tree.py: a REAL internal host flags, these
+    # examples do not. (This
+    # comment names no host literal on those TLDs on purpose: such a literal trips this scanner.)
     "corp.local", "dc1.corp.local", "node.local", "surface.lab.local", "pve-test1.lab.local",
 })
 
@@ -210,9 +207,9 @@ class AuditResult:
     kept: list[str] = field(default_factory=list)
     stripped: list[str] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
-    # Lines skipped by the inline `leak-audit: allow` marker — reported, not silent. A marker
-    # silences EVERY pattern on its line, so an audit that prints CLEAN while carrying markers is
-    # only as trustworthy as those markers; surface them so a human sees where the gate looked away.
+    # Lines skipped by the inline `leak-audit: allow` marker: reported, not silent. A marker
+    # silences EVERY pattern on its line. An audit that prints CLEAN while carrying markers is only as
+    # trustworthy as those markers. So the audit shows them, and a human sees which lines it skipped.
     marker_skips: list[tuple[str, int]] = field(default_factory=list)
 
     @property
@@ -223,9 +220,9 @@ class AuditResult:
 def _allowed(token: str) -> bool:
     """True if `token` is a sanctioned example value.
 
-    Two rules, deliberately different. A documentation-reserved range may be matched by PREFIX
-    (nothing real lives there). A real private range must match the FULL token, or the exemption
-    swallows every address in it — which is exactly the defect this split fixed.
+    Two rules, deliberately different. A documentation-reserved range or domain may match a PART of the
+    token (nothing real lives there). A real private range must match the FULL token, or the exemption
+    covers every address in it.
     """
     return token in ALLOW_EXACT or any(a in token for a in ALLOW_PREFIX)
 
@@ -247,18 +244,16 @@ def cast_visible_text(text: str) -> str:
 
     A `.cast` is one JSON array per line, and a terminal recording emits ONE EVENT PER KEYSTROKE
     for anything typed. So a hostname the operator typed is spread one character per line, and a
-    line-by-line regex scan cannot see it: it matches `p`, then `v`, then `e`. Verified against
-    docs/demo/hand-the-keys.cast, whose lines 5-38 are single characters.
+    line-by-line regex scan cannot see it: it matches `p`, then `v`, then `e`.
 
-    That made the denylist scan structurally blind to exactly the thing a live terminal demo is
-    most likely to expose — typed infra names — while still reporting the file CLEAN. Found by an
-    adversarial pass on the demo assets, 2026-08-01, not by a leak.
+    Typed infra names are what a live terminal demo is most likely to expose. A line scan alone does
+    not see them, and still reports the file CLEAN.
 
-    Concatenating the payloads and stripping ANSI gives the visible frame text, which is what a
+    Concatenating the payloads and stripping ANSI gives the visible frame text. That text is what a
     human reviewing the recording would read, and what this scan should see. BOTH `o` (terminal
     output) and `i` (typed stdin, present when a cast is recorded with `--stdin`) events count:
     input events are the per-keystroke channel where a typed hostname would otherwise stay
-    invisible even after this reconstruction (2026-08-10).
+    invisible even after this reconstruction.
     """
     out: list[str] = []
     for line in text.splitlines():
@@ -283,10 +278,10 @@ def scan_text(
     """Leak shapes in one file's content, honoring the documented-example allowlist. *extra_patterns*
     scan alongside the built-ins (e.g. the site-specific internal-identifier denylist). When
     *marker_skips* is given, each line silenced by the inline allow-marker is appended as
-    ``(path, lineno)`` so the caller can report where the gate deliberately looked away.
+    ``(path, lineno)``. The caller can then report which lines the gate skipped on purpose.
 
-    A `.cast` is scanned TWICE: once raw (so a leak in the JSON envelope or the header still
-    fires) and once over its reconstructed visible text (so per-keystroke-encoded text fires too).
+    A `.cast` is scanned TWICE. The raw scan finds a leak in the JSON envelope or the header. The scan
+    of the reconstructed visible text finds per-keystroke-encoded text too.
     """
     findings: list[Finding] = []
     if path.endswith(".cast"):
@@ -320,12 +315,13 @@ def scan_text(
     return findings
 
 
-# Binary blobs publish in the tree but neither this shape-audit (which decoded to text and split
-# on lines) nor gitleaks (which skips binaries) ever looked inside them — so a PNG carrying an
-# internal hostname in its EXIF, a UTF-16 "text" file, or a stray sqlite would sail out unscanned.
-# Two guards close that: (1) every kept binary is decoded to its extractable strings and run through
-# the SAME leak patterns; (2) any binary OUTSIDE the known-clean allowlist is itself a finding, so a
-# NEW binary kind gets a human before it ships. Added 2026-08-10 (audit finding F3).
+# Binary blobs publish in the tree, and a line scan of the text files
+# does not look inside them (gitleaks skips binaries too): a PNG with an
+# internal hostname in its EXIF, a UTF-16 "text" file, or a stray sqlite would publish unscanned.
+# Two guards close that:
+# 1. Every kept binary is decoded to its extractable strings and run through the SAME leak patterns.
+# 2. Any binary OUTSIDE the known-clean allowlist is itself a finding, so a human sees a NEW binary
+#    kind before it ships.
 #
 # Known-clean = the brand art under docs/brand/. Matched by directory+extension, not exact name, so a
 # re-exported titlecard whose filename carries a fresh content-hash stays covered without a list edit.
@@ -338,14 +334,17 @@ def _is_text_in_gzip(path: str) -> bool:
     vendor stage it is built from under `records/`): a blob only by encoding. Each is scanned as the
     text it holds, whole, never allowed by path. A vendor stage left to the byte scan would hide an
     address inside the compressed stream, where no pattern can see it."""
-    return path.startswith(("src/proximo/core/", "records/")) and path.endswith(".json.gz")
+    return path.startswith(("src/proximo/vendor/", "records/")) and path.endswith(".json.gz")
 
 
 def _extract_strings(blob: bytes) -> str:
-    """Everything a shape pattern could match inside a binary: the single-byte-encoded text (latin-1
-    is a total 1:1 byte map, so all ASCII survives and nothing raises) plus a UTF-16 decode both
-    ways (so wide-encoded hostnames/paths surface). Joined with newlines so line-oriented scan_text
-    treats each decode as its own span."""
+    """Everything a shape pattern could match inside a binary, from two kinds of decode:
+
+    - The latin-1 decode gives the single-byte-encoded text. It is a total 1:1 byte map, so all ASCII
+      survives and nothing raises.
+    - The UTF-16 decode, both ways, shows wide-encoded hostnames/paths.
+
+    Joined with newlines so line-oriented scan_text treats each decode as its own span."""
     parts = [blob.decode("latin-1")]
     for enc in ("utf-16-le", "utf-16-be"):
         parts.append(blob.decode(enc, "ignore"))
@@ -361,9 +360,9 @@ def scan_binary(
     findings: list[Finding] = []
     if _is_text_in_gzip(path):
         # Scanned twice, no allow-marker honoured (the record is generated; a marker in it would
-        # silence the whole table, which is ONE line): the raw text, which holds every byte that
-        # ships (a duplicate key's first value too), and the JSON re-dumped one value per line,
-        # unescaped, so a `\u`-escaped address meets the pattern.
+        # silence the whole table, which is ONE line). The raw text holds every byte that ships, a
+        # duplicate key's first value too. The JSON is re-dumped one value per line, unescaped, so a
+        # `\u`-escaped address meets the pattern.
         try:
             raw = gzip.decompress(blob).decode("utf-8")
             text = raw + "\n" + json.dumps(json.loads(raw), indent=1, ensure_ascii=False)
@@ -401,7 +400,7 @@ def audit_files(
     competitor_names: tuple[str, ...] = (),
     binaries: dict[str, bytes] | None = None,
 ) -> AuditResult:
-    """Audit a path->content map AS IF published: deny paths are stripped (and NOT scanned —
+    """Audit a path->content map AS IF published: deny paths are stripped (and NOT scanned:
     they won't be public); kept files are scanned for leak shapes, any site-specific internal
     identifiers in *deny_literals*, and any rival handles/products in *competitor_names*. When
     *binaries* (path->bytes) is given, kept binaries are string-scanned for the same shapes and any
@@ -456,7 +455,7 @@ def _read_denylist_file(rel_path: str, root: Path | None = None) -> tuple[str, .
 def load_deny_literals(root: Path | None = None) -> tuple[str, ...]:
     """Site-specific internal identifiers to refuse (bare node/host names with no generic shape),
     from the INTERNAL-ONLY ``DENY_LITERALS_FILE``. That file lives under a deny prefix, so it is
-    stripped from the public mirror and may name real infra while this public tool names none."""
+    stripped from the public mirror. It may name real infra while this public tool names none."""
     return _read_denylist_file(DENY_LITERALS_FILE, root)
 
 
@@ -474,7 +473,7 @@ def _git(args: list[str], cwd: Path, env: dict | None = None) -> str:
 def read_ref_tree(
     ref: str = "HEAD", root: Path | None = None
 ) -> tuple[dict[str, str], dict[str, bytes]]:
-    """Walk `ref`'s tree ONCE and split it into (text files, binary blobs) — together the exact
+    """Walk `ref`'s tree ONCE and split it into (text files, binary blobs): together the exact
     publish surface. Text is decoded UTF-8 (lossy); binaries are kept as raw bytes so the binary
     string-scan can look inside them."""
     root = root or _repo_root()
@@ -484,7 +483,7 @@ def read_ref_tree(
     for name in filter(None, names):
         blob = subprocess.run(["git", "show", f"{ref}:{name}"], cwd=str(root),  # noqa: S603, S607
                               capture_output=True, check=True).stdout
-        if b"\0" in blob[:8192]:   # binary-ish — string-scanned separately, not decoded as text
+        if b"\0" in blob[:8192]:   # binary-ish: string-scanned separately, not decoded as text
             binaries[name] = blob
         else:
             files[name] = blob.decode("utf-8", "replace")
@@ -500,7 +499,7 @@ def changed_blobs(
     base: str, commit: str, root: Path | None = None
 ) -> tuple[dict[str, str], dict[str, bytes]]:
     """The files added/modified between `base` and `commit`, split (text, binary). This is the delta
-    an off-main ref introduces on top of an already-curated main — the only surface worth scanning
+    an off-main ref introduces on top of an already-curated main: the only surface to scan
     to decide whether that ref is publish-safe. Deleted paths are omitted (nothing to leak)."""
     root = root or _repo_root()
     names = _git(["diff", "--name-only", "--diff-filter=d", "-z", base, commit], root).split("\0")
@@ -519,8 +518,8 @@ def changed_blobs(
 def build_public_tree(
     ref: str = "HEAD", deny: tuple[str, ...] = DENY_PREFIXES, root: Path | None = None
 ) -> str:
-    """Build (in an ISOLATED temp index — never touches the real index/worktree) the tree
-    that should publish: `ref`'s tree with deny prefixes removed. Returns the new tree SHA
+    """Build (in an ISOLATED temp index: it never touches the real index/worktree) the tree
+    that should publish: `ref`'s tree with each denied path removed. Returns the new tree SHA
     for `git commit-tree <sha> -p github/main`."""
     root = root or _repo_root()
     fd, idx = tempfile.mkstemp(prefix="proximo-pubidx-")
@@ -528,16 +527,16 @@ def build_public_tree(
     try:
         env = {**os.environ, "GIT_INDEX_FILE": idx}
         _git(["read-tree", ref], root, env=env)
-        # Strip EXACTLY the paths partition_paths denies — deny PREFIXES *and* DENY_BASENAMES — over
+        # Strip EXACTLY the paths partition_paths denies (deny PREFIXES, DENY_BASENAMES and DENY_PATHS) over
         # the full tree (incl. binaries). Using the same partition as audit() guarantees the published
-        # tree matches the leak-audit; a prefix-only `git rm -r` is blind to a basename deny (CLAUDE.md)
-        # and would publish it while audit() reported it stripped.
+        # tree matches the leak-audit. A prefix-only `git rm -r` does not see a basename deny (CLAUDE.md),
+        # and would publish that file while audit() reported it stripped.
         all_paths = [p for p in _git(["ls-tree", "-r", "--name-only", "-z", ref], root).split("\0") if p]
         _, stripped = partition_paths(all_paths, deny)
         if stripped:
             # -f: with ref != HEAD the temp-index entry differs from both HEAD and the worktree
-            # for any file changed since `ref`, and un-forced `git rm --cached` refuses that as
-            # a staged-content safety. The safety protects a REAL index; this one is isolated
+            # for any file changed since `ref`. Un-forced `git rm --cached` refuses that as a
+            # staged-content safety. The safety protects a REAL index; this one is isolated
             # (GIT_INDEX_FILE above) and --cached never touches the worktree, so forcing is safe.
             _git(["rm", "-f", "--cached", "--quiet", "--ignore-unmatch", "--", *stripped], root, env=env)
         return _git(["write-tree"], root, env=env).strip()
@@ -586,9 +585,8 @@ def _main(argv: list[str]) -> int:
 
     if cmd == "ref-scan":
         # Judge whether an OFF-MAIN commit is publish-safe, by the SAME rules as a release:
-        # a denied internal-only PATH present (v0.24.0's shape) is a failure, and so is a leak
-        # SHAPE in the changed CONTENTS — which the old ci.yml ref-audit never looked at, it
-        # matched path names only. `base` defaults to origin/main.
+        # a denied internal-only PATH present is a failure, and so is a leak
+        # SHAPE in the changed CONTENTS. `base` defaults to origin/main.
         # Usage: ref-scan <commit> [base]
         commit = argv[1] if len(argv) > 1 else "HEAD"
         base = argv[2] if len(argv) > 2 else "origin/main"
@@ -601,7 +599,7 @@ def _main(argv: list[str]) -> int:
             print(f"::error::{commit} leak [{f.kind}] {f.path}:{f.line}: {f.match}", file=sys.stderr)
         # An off-main ref is UNTRUSTED, and its author could add a `leak-audit: allow` marker to
         # smuggle a leak past this scan. The marker is still honored (the changed line might be a
-        # legitimate test fixture), but it is never invisible here — surface every skip so a human
+        # legitimate test fixture), but it is never invisible here: surface every skip so a human
         # sees exactly where this scan looked away on a ref that is not curated main.
         for p, ln in res.marker_skips:
             print(f"::warning::{commit} allow-marker silenced a scanned line: {p}:{ln}", file=sys.stderr)

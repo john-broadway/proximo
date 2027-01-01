@@ -1,0 +1,94 @@
+# The sites file of Proximo. Each Proximo needs one.
+#
+# Copy this file, for example to /etc/proximo/sites.toml (chmod 600). Set PROXIMO_SITES to the
+# path of the copy. Keep the copy out of git: it is the configuration of one machine.
+#
+# A site is a place. It holds remotes: any number, of any product.
+# One table is one remote: [sites.<site>.<remote>].
+# `product` says which Proxmox software the remote is: pve, pbs, pmg or pdm.
+#
+# A call names the site and the remote: site="home" remote="lab". On the shell door:
+# --site home --remote lab. A tool offers `site` only when the file has more than one site,
+# and `remote` only when a site has more than one remote. With one remote in
+# the file, a call names nothing.
+#
+# The rules:
+#
+#   - A secret is never in this file. `token_path`, `password_path` and `credential_path` name a
+#     file (chmod 600) that holds the secret.
+#   - Arming is for one remote. `arm_source` is the write token of that remote, and
+#     `readonly_source` is its read-only token. A remote is armed while the served file
+#     holds that write token. With `arm_sha256`, this box keeps no copy of the write token at rest: a job pipes it in
+#     (`proximo-shell arm --token-stdin`). A person arms PVE, PBS or PDM with a login
+#     (`proximo-shell arm`); PMG has no login to serve. Each change on a remote that is not
+#     armed is refused. One remote never gets the arm of a different one.
+#   - `forbid`, `rate_max` and `rate_window` are the limits of one remote. Two remotes
+#     at one `base_url` share one rate limit.
+#   - A command over SSH (a pve remote only) needs `nodes`: the name of a PVE node, then its
+#     SSH destination. A node that is not in `nodes` is refused. There is no default destination.
+#     Before `pct` runs, the hostname that SSH reached must be the node of the path. This check
+#     does not prove that the API and the SSH destination are the same cluster.
+#   - `default_node` (a pve remote only) is the node of a call that names none.
+#   - The settings of the ledger are not in this file. The ledger is one chain for the whole
+#     Proximo. Set them with the PROXIMO_LEDGER_* variables.
+#   - A door reads the names in this file when it starts. After you add, remove or rename a site
+#     or a remote, start each door again.
+
+# --- a PVE on the local network ---
+[sites.home.main]
+product    = "pve"
+base_url   = "https://pve.example.lan:8006/api2/json"   # /api2/json is added when it is left out
+token_path = "/etc/proximo/home-main.token"   # the file holds: USER@REALM!TOKENID=SECRET
+verify_tls = true
+ca_bundle  = "/etc/proximo/home-main-ca.pem"   # better than `verify_tls = false`
+# Or pin the SHA-256 fingerprint of the certificate, in the form that the GUI shows. The wire enforces an exact match.
+# fingerprint = "AA:BB:CC:..."
+# With the cluster CA as ca_bundle: this relaxes only its X509 strictness. The root of PVE has no keyUsage.
+# tls_strict = false
+# arm_source      = "/etc/proximo/home-main.operator-token"   # the write token of this remote
+# readonly_source = "/etc/proximo/home-main.token.readonly"   # its read-only token
+# default_node    = "pve-01"
+
+[sites.home.main.nodes]
+pve-01 = "home-pve01"   # an OpenSSH alias; the SSH config holds the user, the key, the port and the host key policy
+pve-02 = "home-pve02"
+
+# --- Proxmox Backup Server, at the same site ---
+[sites.home.backup]
+product    = "pbs"
+base_url   = "https://pbs.example.lan:8007"
+token_path = "/etc/proximo/home-backup.token"    # the PBS token format: USER@REALM!TOKENID:SECRET
+verify_tls = true
+ca_bundle  = "/etc/proximo/home-backup-ca.pem"
+
+# --- Proxmox Mail Gateway ---
+[sites.home.mail]
+product       = "pmg"
+base_url      = "https://pmg.example.lan:8006"
+password_path = "/etc/proximo/pmg.pw"          # PMG logs in with a user name and a password file
+username      = "root@pam"
+# In this password mode PMG takes no arm_source: a swap changes only the password and not the user,
+# so each PMG change on this remote is refused, and the refusal says why. For an arm pair, use
+# credential mode in place of the two lines above (one mode, not both):
+#   credential_path = "/etc/proximo/pmg.cred"     # two lines: user@realm, then the password
+#   arm_source      = "/etc/proximo/pmg.cred.write"
+#   readonly_source = "/etc/proximo/pmg.cred.audit"
+verify_tls    = true
+
+# --- Proxmox Datacenter Manager ---
+[sites.home.dc]
+product    = "pdm"
+base_url   = "https://pdm.example.lan:8443"
+token_path = "/etc/proximo/pdm.token"
+verify_tls = true
+
+# --- a second site: a PVE with a public name, for example a colocated cluster ---
+[sites.edge.main]
+product    = "pve"
+base_url   = "https://edge.example.com:8006/api2/json"
+token_path = "/etc/proximo/edge-main.token"
+verify_tls = true
+ca_bundle  = "/etc/proximo/edge-main-ca.pem"
+
+[sites.edge.main.nodes]
+edge-01 = "root@edge-01.example.com"

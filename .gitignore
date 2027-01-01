@@ -26,19 +26,18 @@ debian/debhelper-build-stamp
 *.buildinfo
 *.changes
 
-# Proximo runtime — never commit audit logs or real config
+# Proximo runtime: never commit the logs of the ledger or real config
 *.log
 audit.log
 *.env
 !*.env.example
 
-# uv.lock is TRACKED, deliberately. It used to be ignored on the reasoning "library,
-# consumers resolve their own deps" — true for PyPI consumers, and committing the lock
-# does not change that, because the lock never enters the wheel. But this repo also ships
+# uv.lock is TRACKED, deliberately. The lock never enters the wheel, so a PyPI consumer
+# still resolves its own dependencies. But this repo also ships
 # a hash-pinned container and an SBOM built from requirements/*.txt, which are exports of
-# the lock. With the lock ignored, that chain started at a file living on one machine, and
-# any other clone regenerated the pins from a fresh resolution. Guarded by
-# tests/test_requirements_lock.py::test_uv_lock_is_tracked_by_git.
+# the lock. With the lock ignored, that chain would start at a file on one machine.
+# Any other clone would make the pins from a fresh resolution.
+# tests/repository/test_the_requirements_files_are_exports_of_the_lock.py::test_uv_lock_is_tracked_by_git guards this.
 
 # Throwaway verification/smoke scratch (may hold local paths; never commit)
 .scratch/
@@ -48,15 +47,15 @@ audit.log
 .claude/
 
 # Coverage artifacts — local-only, regenerable (`uv run pytest --cov=proximo --cov-report=html`).
-# A stale htmlcov/ sat here 4 weeks reading as current coverage; never let it look tracked.
+# A stale htmlcov/ reads as current coverage; never let it look tracked.
 htmlcov/
 .coverage
 .coverage.*
 .venv-mcp2/
 
 # mcp-publisher writes its registry session token beside the server.json it publishes.
-# Untracked is not the same as ignored: `git add -A` would stage it, and this session used
-# exactly that. Ignore it before a successful login can create it.
+# Untracked is not the same as ignored: `git add -A` would stage it. So it is ignored before
+# a successful login can create it.
 .mcpregistry_token
 
 # Vendor api-viewer sources for scripts/build_governance_table.py (15.7 MB, refetchable

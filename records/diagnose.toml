@@ -1,19 +1,16 @@
-# DIAGNOSE's battery: the authored half of parity row B3.
+# DIAGNOSE's battery: its subjects, their probes and their flags.
 #
-# A subject is a published index address (`plane:GET /path`, the table's own spelling, so a
-# concrete path resolves to it through `engine.resolve` like any read). Under it, each probe is
-# a GET the vendor publishes about that subject, bound from the subject's own placeholders, the
-# fields the answer keeps, and the advisory flags: thresholds on the fields the vendor publishes,
-# with the sentence a flag says. A probe whose address the table does not publish as an ungated
-# GET refuses the build (`diagnose.compile`, run again at load), never silently does nothing; an opt-in lane's row
-# (the shell lanes' `.../probe`) loads, and a lane its probes cannot reach at run (off, or a
-# registered target, or no ssh target) is one skipped line and an incomplete diagnosis. Flags are signals, not a root cause (0.44's posture); the
-# thresholds are 0.44's own. `shell` names a half that is not here; a subject with none omits it.
+# A subject is a published index path (`product:GET /path`). Under it, each probe is:
+#   - a GET that Proxmox publishes about that subject, bound from the subject's own placeholders.
+#   - the fields that the answer keeps.
+#   - the advisory flags: thresholds on those fields, each with the sentence that it says.
+# Flags are signals, not a root cause. A probe on a shell lane that is off, or that cannot be
+# reached, is one skipped line and an incomplete diagnosis.
 # `exits = 0` on a probe: any other exit code keeps the output and makes the section incomplete.
-# A record that says it was cut (`truncated`, the shell wire's per-stream cap) holds a prefix, not
-# the output: the section keeps it, is not judged for flags, and makes the diagnosis incomplete.
+# An answer that says it was cut (`truncated`) is kept, is not judged for flags, and makes the
+# diagnosis incomplete.
 #
-# Flag shapes (`proximo.core.engine.diagnose`):
+# Flag shapes (`proximo.core.diagnose`):
 #   { over = [used, total], at = 0.9, says = "..." }   the ratio of two fields past `at`; a
 #                                                       `fraction` field, when the vendor publishes
 #                                                       one, is read instead of dividing; with
@@ -22,7 +19,7 @@
 #   { off = "active", says = "..." }                   a row whose field is 0 is named and its other
 #                                                       flags are not evaluated (an offline storage's
 #                                                       cached usage is stale, not full)
-#   { is = "status", expect = "running", says = "..." } the field is not the expected value
+#   { is = "status", expect = "running", says = "..." } the field is not the expected value.
 #   { is = "state", never = "failed", says = "..." }    the field is exactly that value (the other
 #                                                       form of `is`: one of `expect`, `never`)
 #   { lines = "stdout", says = "..." }                 the field is text with at least one
@@ -31,7 +28,7 @@
 #                                                       (`task_outcome`: endtime present, status
 #                                                       neither OK nor a WARNINGS line)
 # `{pct}` is the percentage, `{value}` the field's value, `{n}` the failed count, `{seen}` the
-# rows read; a row's own fields (`{storage}`) are available to its sentence.
+# rows read. A sentence can use the fields of its own row (`{storage}`).
 
 [subject."pve:GET /nodes/{node}"]
 is = "a PVE node"
@@ -55,7 +52,7 @@ params = { limit = 50 }
 rows = ["upid", "type", "id", "status", "starttime", "endtime"]
 flag = [{ failed = true, says = "{n} failed task(s) among the {seen} most recent" }]
 
-# The host's battery (0.44's pve_node_diagnose), on the node shell lane. `pvecm status` exits
+# The host's battery, on the node shell lane. `pvecm status` exits
 # nonzero on a node that is not in a cluster, so its exit is data, not an incomplete read.
 
 [subject."pve:GET /nodes/{node}".probe.failed_units]
@@ -111,7 +108,7 @@ flag = [
   { over = ["disk", "maxdisk"], at = 0.9, says = "root disk at {pct}% (API)" },
 ]
 
-# The in-container battery (0.44's ct_diagnose): one fixed command per probe on the shell lane.
+# The in-container battery: one fixed command per probe on the shell lane.
 [subject."pve:GET /nodes/{node}/lxc/{vmid}".probe.failed_units]
 path = "/nodes/{node}/lxc/{vmid}/probe"
 params = { probe = "failed_units" }
@@ -145,7 +142,7 @@ exits = 0
 
 [subject."pve:GET /nodes/{node}/qemu/{vmid}"]
 is = "a QEMU virtual machine"
-shell = "a VM has no in-guest battery here; the guest agent's reads are on the agent lane (B5), not in a diagnosis"
+shell = "a VM has no in-guest battery here; the guest agent's reads are on the agent lane, not in a diagnosis"
 
 [subject."pve:GET /nodes/{node}/qemu/{vmid}".probe.status]
 path = "/nodes/{node}/qemu/{vmid}/status/current"
@@ -156,9 +153,9 @@ flag = [
 ]
 
 # ---- PBS and PDM: the node's own reads, on the fields those products publish ------------------------
-# The same judgements PVE's node carries, carried over, never a new number: memory and a filesystem
+# The same judgements that PVE's node carries, with the same numbers: memory and a filesystem
 # past 0.9, failed tasks among the 50 most recent (the vendor's exit text, `task_outcome`). A PBS
-# node's status publishes `memory` and `root` (the root filesystem) as {total, used, ...}; its task
+# node's status publishes `memory` and `root` (the root filesystem) as {total, used, ...}. Its task
 # rows publish `status` and `endtime` as optional and carry them on a finished task, as PVE's do.
 # The datastore list rides the node, as PVE's storage does: `/status/datastore-usage` publishes
 # `store` and, when the store is readable, `total` and `used`; a store it cannot read answers no
@@ -185,8 +182,9 @@ rows = ["store", "total", "used", "avail", "mount-status"]
 flag = [{ over = ["used", "total"], at = 0.9, says = "datastore {store} at {pct}%", absent = "datastore {store} is without usage figures; not evaluated" }]
 
 # Garbage collection, every datastore's last run (`/admin/gc`, published). The vendor's own words decide:
-# a last run that did not end `OK` (a `WARNINGS: n` or an `unknown` is named as the vendor wrote it), and
-# chunks it found bad and still referenced. A store never collected carries no last-run fields: only its
+#   - a last run that did not end `OK`. A `WARNINGS: n` or an `unknown` is named as the vendor wrote it.
+#   - chunks it found bad and still referenced.
+# A store never collected carries no last-run fields: only its
 # `still-bad` (published on every row) is read.
 [subject."pbs:GET /nodes/{node}".probe.gc]
 path = "/admin/gc"
@@ -227,14 +225,14 @@ params = { limit = 50 }
 rows = ["upid", "worker_type", "worker_id", "status", "starttime", "endtime"]
 flag = [{ failed = true, says = "{n} failed task(s) among the {seen} most recent" }]
 
-# ---- PMG: the node's own reads, on what the box answers ---------------------------------------------
+# ---- PMG: the node's own reads, on what the node answers --------------------------------------------
 # PMG's api-viewer names little here: the node status publishes `insync`, `time`, `uptime` and the boot
-# fields and says `additionalProperties`, and a task row publishes `upid` alone. The box answers more,
-# read on the lab's PMG 9.1 (2026-11-13): the status carries `memory` {free, total, used} and `rootfs`
-# {avail, free, total, used} (PMG's word for the root filesystem; PBS and PDM say `root`), and a task
+# fields and says `additionalProperties`, and a task row publishes `upid` alone. The node answers more,
+# as read on a PMG 9.1 node. The status carries `memory` {free, total, used} and `rootfs`
+# {avail, free, total, used}. `rootfs` is PMG's word for the root filesystem; PBS and PDM say `root`. A task
 # row carries `type`, `status`, `starttime` and `endtime` as PVE's does. So each field below is marked:
-# published by the vendor's doc, or seen in the vendor's answer. The judgements are PVE's, carried
-# over: 0.9 on memory and the root filesystem, failed tasks by the vendor's exit text.
+# published by the vendor's doc, or seen in the vendor's answer. The judgements are those of
+# PVE: 0.9 on memory and the root filesystem, failed tasks by the vendor's exit text.
 
 [subject."pmg:GET /nodes/{node}"]
 is = "a PMG node"

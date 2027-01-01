@@ -3,9 +3,10 @@ name: OpenSSF Scorecard
 # Supply-chain posture scoring: branch protection, pinned dependencies, token
 # permissions, dangerous workflow patterns, SAST coverage, and more. Publishes the
 # score to the public OpenSSF Scorecard dashboard (powers the badge). It deliberately
-# does NOT upload findings to the GitHub Security tab — those are posture
-# *recommendations*, not vulnerabilities, and several (Contributors, Fuzzing,
-# Code-Review) don't apply to a solo-maintained project. The Security tab stays
+# does NOT upload findings to the GitHub Security tab. Those are posture
+# *recommendations*, not vulnerabilities, and several (Contributors, Code-Review)
+# don't apply to a solo-maintained project. Fuzzing does: fuzz/ and fuzz.yml hold
+# Atheris harnesses for four parsers, and the check reads the `import atheris` line. The Security tab stays
 # focused on actual vulnerabilities (CodeQL + Trivy). Informational —
 # it scores the repo's practices; it does not gate the build.
 on:
@@ -37,21 +38,24 @@ jobs:
 
   # OpenSSF verifies this workflow before it takes a result, and the job that runs the action may
   # hold no `run:` step: with one, the publish is refused ("scorecard job must only have steps with
-  # `uses`", a 400). This check sat in that job from 2026-11-06 and, the first time it reached
-  # GitHub (0.53.0), was itself why nothing published. It keeps its purpose in a job of its own.
+  # `uses`", a 400). So this check has a job of its own.
   #
   # The action logs a failed publish ("error sending scorecard results to webapp: http response
-  # 500", or the 400 above) and still exits 0, so a green run said nothing about the badge
-  # (2026-11-06: the badge went to "invalid repo path" behind a green check). Ask the public API
+  # 500", or the 400 above) and still exits 0, so a green analysis says nothing about the badge.
+  # Ask the public API
   # for THIS commit; a result for another commit, or none, after the retries is a red run.
-  # The action's own knob for a refused publish (`fail_on_publish_error`, with `results_published`
-  # read from a separate job) is documented for v2.6.0; the latest release is v2.5.0 (read
-  # 2026-11-16). When it ships, the vendor's word replaces this poll for a rejection.
+  # The action documents an input of its own for a refused publish (`fail_on_publish_error`, with
+  # `results_published` read from a separate job) for v2.6.0. This workflow does not set it.
   published:
     needs: analysis
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      contents: read   # the history, to tell a newer main from another commit
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Check the score was published
         env:
           REPO: ${{ github.repository }}
@@ -61,6 +65,11 @@ jobs:
           for i in 1 2 3 4 5 6; do
             got=$(curl -fsS --max-time 20 "$url" | jq -r '.repo.commit // empty' || true)
             if [ "$got" = "$SHA" ]; then echo "published: $SHA"; exit 0; fi
+            # A newer main that holds this commit was scored after it. That newer result covers it.
+            if [ -n "$got" ] && git fetch -q origin main 2>/dev/null && git cat-file -e "$got^{commit}" 2>/dev/null \
+               && git merge-base --is-ancestor "$SHA" "$got"; then
+              echo "published: $got, a newer main that holds $SHA"; exit 0
+            fi
             echo "try $i: the API holds '${got:-nothing}', want $SHA"; sleep 30
           done
           echo "::error::the Scorecard API never showed this commit's result: the publish failed (see the analysis job)"

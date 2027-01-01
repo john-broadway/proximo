@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14"   # the version baked into the image (tests/test_dockerfile_pins.py holds them equal)
+          python-version: "3.14"   # the version baked into the image (tests/repository/test_the_dockerfile_pins_one_base_digest.py holds them equal)
       - name: Install (hash-pinned lockfiles; the project itself --no-deps)
         run: |
           python -m pip install --require-hashes -r requirements/dev.txt -r requirements/build.txt
@@ -57,9 +57,9 @@ jobs:
     steps:
       # Refuse a malformed hand-typed version BEFORE anything is built or pushed: it becomes an
       # image tag, and a junk tag in a public registry is not something you quietly take back.
-      # Kept as a step rather than its own job on purpose — a separate job would have to be
-      # conditional on the input, and a SKIPPED dependency skips its dependents, which would
-      # have silently stopped building images on every ordinary release.
+      # Kept as a step rather than its own job on purpose. A separate job would have to be
+      # conditional on the input, and a SKIPPED dependency skips its dependents. That would
+      # silently stop the build of the image on every ordinary release.
       # The value reaches the shell only via env, never ${{ }} inside run:, so it cannot inject.
       - name: Refuse a version input that is not a bare semver
         if: inputs.version != ''
@@ -73,8 +73,8 @@ jobs:
           }
 
       # The {{major}}.{{minor}} floating tag also comes from the ref, so a versioned hand-run
-      # would otherwise publish 0.27.0 without its 0.27 companion — which is what happened the
-      # first time. Derived here, from the value already validated above.
+      # would otherwise publish 0.27.0 without its 0.27 companion. Derived here, from the value
+      # already validated above.
       - name: Derive the major.minor floating tag
         id: mm
         if: inputs.version != ''
@@ -93,9 +93,9 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Cold-start smoke BEFORE the push: build amd64 only, load it into the local daemon, and run
-      # the entrypoint. Until now the multi-arch build pushed an image whose ENTRYPOINT was never
-      # executed — an import error in the door would ship and only surface on an adopter's first
-      # run. `proximo --help` imports the stdio door and its engine, so a broken import crashes here
+      # the entrypoint. The multi-arch build does not execute the ENTRYPOINT. Without this step
+      # an import error in the door would ship and only surface on an adopter's first
+      # run. `proximo-mcp-stdio --help` imports the stdio door and its engine, so a broken import crashes here
       # instead of in a registry. The real multi-arch
       # build+push below reuses these layers from the gha cache, so the second build is cheap.
       # Bound: this proves amd64 only; arm64 rides on the same source + manylinux/musllinux wheels.
@@ -114,10 +114,10 @@ jobs:
           set -euo pipefail
           out="$(docker run --rm proximo:smoke --help)"
           printf '%s\n' "$out"
-          # The door's own usage line. tests/test_entrypoint_help.py reads this pattern from here and
-          # asserts the door prints it, so the two cannot drift: 0.44's 'Proxmox MCP server' outlived
-          # the swap to the core and failed the 0.45.0 image build on a working image (2026-10-19).
-          printf '%s' "$out" | grep -q 'serve the MCP door over stdio' || {
+          # The door's own usage line. tests/doors/test_every_command_answers_help_and_exits.py reads this pattern from here and
+          # asserts the door prints it, so the two cannot drift. A pattern
+          # that is out of date fails the build of a working image.
+          printf '%s' "$out" | grep -q 'serve the MCP door on standard input and output' || {
             echo "::error::image entrypoint did not print the expected usage — the wheel may not import"
             exit 1
           }
@@ -139,8 +139,8 @@ jobs:
           images: ${{ env.IMAGE }}
           # semver {{version}} (e.g. 0.1.1) + {{major}}.{{minor}} (0.1); 'latest' only on a real
           # Release; and a sha-<short> always present so manual workflow_dispatch runs stay valid.
-          # (Inline comments must stay OUT of the tags block — metadata-action v6 parses them as
-          # part of the value, unlike v5.)
+          # (Inline comments must stay OUT of the tags block: metadata-action v6 parses them as
+          # part of the value.)
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -166,7 +166,7 @@ jobs:
 
       # PROVE, one layer down: a sigstore-signed build-provenance attestation that
       # anyone can check with:  gh attestation verify oci://<image> --owner john-broadway
-      # On-thesis for Proximo. To ship a bare image instead, delete this step and the
+      # To ship a bare image instead, delete this step and the
       # id-token/attestations permissions above.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
@@ -186,7 +186,7 @@ jobs:
     # validates the tag, so either shape is safe to hand it.
     if: github.event_name == 'release' || inputs.version != ''
     # Grant what the called reusable workflow requests (packages: read to pull the GHCR source
-    # image). The top-level token is contents:read only; without re-granting here, the reusable
+    # image). The top-level token is contents:read only. Without re-granting here, the reusable
     # call requests more than this job's token can provide and GitHub fails release.yml at startup.
     permissions:
       contents: read

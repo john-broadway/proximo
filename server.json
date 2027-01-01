@@ -24,13 +24,11 @@
     "url": "https://github.com/john-broadway/proximo",
     "source": "github"
   },
-  "version": "0.59.0",
+  "version": "0.60.0",
   "packages": [
     {
-      "registryType": "pypi",
-      "identifier": "proximo-proxmox",
-      "version": "0.59.0",
-      "runtimeHint": "uvx",
+      "registryType": "oci",
+      "identifier": "ghcr.io/john-broadway/proximo:0.60.0",
       "transport": {
         "type": "stdio"
       }

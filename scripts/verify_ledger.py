@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Verify a Proximo audit ledger with nothing but Python's standard library.
+"""Verify a Proximo ledger with nothing but Python's standard library.
 
     python3 verify_ledger.py audit.log --key audit.key [--expected-head HEX]
 
-Format version: ledger: 1 (docs/ledger-format.md). This file imports no part of Proximo, so a
-reader who was handed a log and its key can check it on any box with Python 3.
+Format version: ledger: 1 (docs/ledger-format.md). This file imports no part of Proximo. So a
+reader who has a log and its key can check it on any machine with Python 3.
 
-What it checks: every row parses as an object; each row's prev_hash is the previous row's
-entry_hash (genesis is 64 zeros); each entry_hash is HMAC-SHA256(key, prev_hash || canonical
-body), or plain SHA-256 of the same bytes for an unkeyed log; with a key, EVERY row must be keyed
-(a row's own `alg` never chooses the check); nothing follows a sealing `audit_rotate`.
+What it checks:
+
+- Every row parses as an object.
+- Each row's prev_hash is the previous row's entry_hash (genesis is 64 zeros).
+- Each entry_hash is HMAC-SHA256(key, prev_hash || canonical body), or plain SHA-256 of the same bytes
+  for an unkeyed log.
+- With a key, EVERY row must be keyed (a row's own `alg` never chooses the check).
+- Nothing follows a sealing `ledger_rotate`.
 
 What it does not: a cut tail, a forged append or a replaced file are invisible to a forward walk;
 pass --expected-head, the head pinned off-box, to catch them. A sealed archive that mixes keyed
-and unkeyed rows needs `proximo.core.engine.ledger.verify_chain`.
+and unkeyed rows needs `proximo.core.ledger.verify_chain`.
 
 Exit 0: ok, prints `ok <rows> <head>`. Exit 1: broken, prints the first break. Exit 2: the check
 could not run (usage, unreadable file, bad key, or no rows: an empty log proves nothing).
@@ -40,8 +44,8 @@ class Refused(Exception):
 
 
 def _canonical(body: dict) -> bytes:
-    # a lone surrogate in a value (a vendor may send one) is written as its escape, the one character UTF-8
-    # cannot hold; everything else is exactly what json.dumps writes
+    # A lone surrogate in a value (a vendor may send one) is written as its escape, because UTF-8 cannot hold
+    # it. Everything else is exactly what json.dumps writes.
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return SURROGATE.sub(lambda m: f"\\u{ord(m[0]):04x}", text).encode("utf-8")
 
@@ -84,12 +88,15 @@ def verify(lines: list[str], key: bytes | None,
         if SURROGATE.search(raw):                # read from the file, a surrogate is a byte that is not UTF-8
             return False, count, lineno, UNENCODABLE, prev
         expected = _hash(body, prev, key)
-        if not hmac.compare_digest(expected, found):
+        # compare_digest raises on a str that is not ASCII, and the writer writes only hex.
+        if not found.isascii() or not hmac.compare_digest(expected, found):
             return False, count, lineno, "entry_hash mismatch (entry altered)", prev
         prev = found
         count += 1
         detail = entry.get("detail")
-        sealed = entry.get("action") == "audit_rotate" and isinstance(detail, dict) and detail.get("sealed") is True
+        # old-name: a row from before `ledger_rotate` says `audit_rotate`, or has `core.` in front of the name
+        rotate = entry.get("action") in ("ledger_rotate", "audit_rotate", "core.ledger_rotate")  # old-name
+        sealed = rotate and isinstance(detail, dict) and detail.get("sealed") is True
     if expected_head is not None and prev != expected_head:
         return False, count, None, "head mismatch (tail truncated/appended or file replaced)", prev
     return True, count, None, None, prev
@@ -131,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--key", help="the ledger's key file (hex); omit only for an unkeyed archive")
     ap.add_argument("--expected-head", help="the head pinned off-box; catches a cut or forged tail")
     args = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):                 # a reason can quote a byte that the terminal cannot show
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     try:
         pin = args.expected_head.strip().lower() if args.expected_head is not None else None
         if pin is not None and not HEAD.fullmatch(pin):

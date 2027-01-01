@@ -1,27 +1,23 @@
-# THE FIND VOCABULARY. Hand-authored; a why on every line, and the why quotes the vendor.
+# THE FIND VOCABULARY: the words an operator says that no path spells (a guest is `qemu` or `lxc`).
 #
-# proximo_find matches the words of a question against three things the vendor publishes: the
-# path's segments, the operation's own description (the one JSON's `description` column) and its
-# parameter names.
-# The words below are the ones an operator says that no path spells: a guest is `qemu` or `lxc`,
-# never `guest`. Each line maps a word to the path words it means, and is admitted only because
-# the vendor's own text uses the word that way. A synonym written because a search missed is a
-# guess; tests/test_search.py holds every line to a path segment the table really carries.
+#   word = { means = [...] }  # where Proxmox uses the word that way, quoting it
+#
+#   means  the path words that the word stands for; each is a path segment that the table carries
 
 [synonym]
-guest = { means = ["qemu", "lxc"], why = "PVE: 'Bulk shutdown all guests on the cluster.'; PDM: 'Get the status of an LXC guest', 'reverts the guest's disk' (a qemu vm)" }
-vm = { means = ["qemu"], why = "PVE: 'List of available VM-specific CPU flags.' (capabilities/qemu); PDM: 'Roll back a remote qemu vm to a snapshot.'" }
-container = { means = ["lxc"], why = "PVE: 'LXC container index (per node).' (/nodes/{node}/lxc)" }
-ct = { means = ["lxc"], why = "PVE: 'Migration tunnel endpoint - only for internal use by CT migration.' (/nodes/{node}/lxc/{vmid}/mtunnel)" }
-memory = { means = ["status"], why = "PBS: 'Read node memory, CPU and (root) disk usage' (/nodes/{node}/status)" }
-cpu = { means = ["status"], why = "PBS: 'Read node memory, CPU and (root) disk usage' (/nodes/{node}/status)" }
-usage = { means = ["status"], why = "PBS: 'Read node memory, CPU and (root) disk usage' (/nodes/{node}/status)" }
-ram = { means = ["memory"], why = "PVE: 'Amount of RAM for the container in MB.' (the `memory` parameter of POST /nodes/{node}/lxc); 'RAM usage target for ballooning (in percent of total memory)'" }
-disk = { means = ["storage", "volume"], why = "PVE: 'Use volume as IDE hard disk or CD-ROM'; 'Configure a disk for storing EFI vars. Use the special syntax STORAGE_ID:SIZE_IN_GiB to allocate a new volume.'" }
-health = { means = ["status", "smart"], why = "PMG: 'Read server status. This is used by the cluster manager to test the node health.'; PBS: 'Get SMART attributes and health of a disk.'" }
-log = { means = ["syslog", "journal"], why = "PMG: 'Read system log' (/nodes/{node}/syslog); 'Read Journal' (/nodes/{node}/journal)" }
-backup = { means = ["vzdump"], why = "PVE: 'Create backup.' (POST /nodes/{node}/vzdump); 'Extract configuration from vzdump backup archive.'" }
-permission = { means = ["acl"], why = "PVE: 'Update Access Control List (add or remove permissions).' (/access/acl)" }
-machine = { means = ["qemu"], why = "PVE: 'Virtual machine index (per node).' (/nodes/{node}/qemu)" }
-stats = { means = ["rrd", "rrddata"], why = "PBS: 'Read node stats' (/nodes/{node}/rrd); PDM: 'Read qemu stats' (.../rrddata)" }
-ssl = { means = ["certificate"], why = "PVE: 'Verify SSL certificates'; 'If false, no SSL/TLS certificates will be verified.'" }
+guest = { means = ["qemu", "lxc"] }  # PVE: 'Bulk shutdown all guests on the cluster.'; PDM: 'Get the status of an LXC guest', 'reverts the guest's disk' (a qemu vm)
+vm = { means = ["qemu"] }  # PVE: 'List of available VM-specific CPU flags.' (capabilities/qemu); PDM: 'Roll back a remote qemu vm to a snapshot.'
+container = { means = ["lxc"] }  # PVE: 'LXC container index (per node).' (/nodes/{node}/lxc)
+ct = { means = ["lxc"] }  # PVE: 'Migration tunnel endpoint - only for internal use by CT migration.' (/nodes/{node}/lxc/{vmid}/mtunnel)
+memory = { means = ["status"] }  # PBS: 'Read node memory, CPU and (root) disk usage' (/nodes/{node}/status)
+cpu = { means = ["status"] }  # PBS: 'Read node memory, CPU and (root) disk usage' (/nodes/{node}/status)
+usage = { means = ["status"] }  # PBS: 'Read node memory, CPU and (root) disk usage' (/nodes/{node}/status)
+ram = { means = ["memory"] }  # PVE: 'Amount of RAM for the container in MB.' (the `memory` parameter of POST /nodes/{node}/lxc); 'RAM usage target for ballooning (in percent of total memory)'
+disk = { means = ["storage", "volume"] }  # PVE: 'Use volume as IDE hard disk or CD-ROM'; 'Configure a disk for storing EFI vars. Use the special syntax STORAGE_ID:SIZE_IN_GiB to allocate a new volume.'
+health = { means = ["status", "smart"] }  # PMG: 'Read server status. This is used by the cluster manager to test the node health.'; PBS: 'Get SMART attributes and health of a disk.'
+log = { means = ["syslog", "journal"] }  # PMG: 'Read system log' (/nodes/{node}/syslog); 'Read Journal' (/nodes/{node}/journal)
+backup = { means = ["vzdump"] }  # PVE: 'Create backup.' (POST /nodes/{node}/vzdump); 'Extract configuration from vzdump backup archive.'
+permission = { means = ["acl"] }  # PVE: 'Update Access Control List (add or remove permissions).' (/access/acl)
+machine = { means = ["qemu"] }  # PVE: 'Virtual machine index (per node).' (/nodes/{node}/qemu)
+stats = { means = ["rrd", "rrddata"] }  # PBS: 'Read node stats' (/nodes/{node}/rrd); PDM: 'Read qemu stats' (.../rrddata)
+ssl = { means = ["certificate"] }  # PVE: 'Verify SSL certificates'; 'If false, no SSL/TLS certificates will be verified.'

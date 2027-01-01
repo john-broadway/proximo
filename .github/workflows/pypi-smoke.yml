@@ -1,26 +1,28 @@
 # Daily fresh-resolve smoke of the PUBLISHED wheel — the adopter's install, not this repo's.
 #
 # WHAT A RED HERE MEANS: a fresh `pip install proximo-proxmox` off PyPI is broken or lying
-# RIGHT NOW for new adopters — most likely a dependency released a breaking version inside our
-# published ranges (the mcp 2.0.0 class, which broke two of our repos identically in one August
-# and was found by hand both times). It does NOT mean main is bad: no commit is implicated, and
+# RIGHT NOW for new adopters. Most likely a dependency released a breaking version inside our
+# published ranges. It does NOT mean main is bad: no commit is implicated, and
 # every per-commit gate stays green while this reds, because they all test the repo, not the
 # published artifact. Remediation is a human moving a dependency bound and cutting a release —
 # this job detects, it cannot fix.
 #
-# WHY IT EXISTS (2026-08-20 external report): CI tests the CHECKOUT, installed from the lock;
+# WHY IT EXISTS: CI tests the CHECKOUT, installed from the lock;
 # release-pypi's verify job fresh-resolves the published
-# wheel but runs only at release time. Between releases, the exact path most adopters take —
-# an unpinned resolve of the published wheel picking whatever PyPI serves today — was covered
-# by nobody. This closes that window at daily cost.
+# wheel but runs only at release time. Between releases, only this job covers the exact path
+# most adopters take, at daily cost. That path is an unpinned resolve of the published wheel,
+# which picks whatever PyPI serves today.
 #
-# One leg:
-# - adopter-latest: NO pin, WITH every published extra — the maximal fresh resolve; what
-#   `uvx proximo-proxmox` gets today, plus proof the optional faces still import together.
-# It installs the exact version PyPI calls latest and run scripts/pypi_smoke.py (the same
-# verifier release-pypi runs, so the release path is exercised daily instead of rotting
-# between releases). Slot 07:47 daily, clear of ci (06:13) and the weekly three
-# (03:27/04:41/05:23 Monday); ci.yml's keepalive re-enables this schedule like every other.
+# Five legs, with no pin:
+# - one leg for each extra ALONE (`mcp-stdio`, `mcp-http`, `rest`, `a2a`). An extra has the name of
+#   its door, and an adopter installs one door. A door that starts only when another extra is
+#   also installed is a defect that a leg with every extra does not show.
+# - one leg with every extra: the maximal fresh resolve.
+# Each leg installs the exact version PyPI calls latest. A leg that has the MCP library runs
+# scripts/pypi_smoke.py. release-pypi runs the same verifier, so the release path is exercised
+# daily and not only at a release. Each leg imports its door and the libraries of its extra.
+# Slot 07:47 daily, clear of ci (06:13) and the weekly three (03:27/04:41/05:23 Monday);
+# ci.yml's keepalive re-enables this schedule like every other.
 name: pypi-smoke
 
 on:
@@ -38,9 +40,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - leg: adopter-latest
+          - leg: mcp-stdio-alone
             pin: ""
-            extras: "[a2a,http,mcp-http]"
+            extras: "[mcp-stdio]"
+            imports: "proximo.doors.mcp.stdio, proximo.doors.mcp.server, proximo.doors.mcp.sdk, mcp"
+          - leg: mcp-http-alone
+            pin: ""
+            extras: "[mcp-http]"
+            imports: "proximo.doors.mcp.http, proximo.doors.mcp.server, proximo.doors.mcp.sdk, mcp, uvicorn, starlette"
+          - leg: rest-alone
+            pin: ""
+            extras: "[rest]"
+            imports: "proximo.doors.rest, uvicorn, starlette"
+          - leg: a2a-alone
+            pin: ""
+            extras: "[a2a]"
+            imports: "proximo.doors.a2a, a2a, sse_starlette, uvicorn, starlette"
+          - leg: every-extra
+            pin: ""
+            extras: "[mcp-stdio,mcp-http,rest,a2a]"
+            imports: "proximo.doors.mcp.stdio, proximo.doors.mcp.http, proximo.doors.rest, proximo.doors.a2a, mcp, a2a, sse_starlette, uvicorn, starlette"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -52,9 +71,9 @@ jobs:
           set -euo pipefail
           # Retries live inside python (3 attempts, transient blips only), and the version
           # string is SHAPE-VALIDATED before it may touch a shell command below: this value
-          # comes off the network, and an unvalidated one interpolated into `pip install`
-          # would be an injection seam even if PyPI serving hostile JSON for our own package
-          # already implies a deeper compromise. Fail-closed on a shape we don't recognize.
+          # comes off the network. An unvalidated one interpolated into `pip install`
+          # would be an injection seam. That holds even if PyPI serving hostile JSON for our own
+          # package already implies a deeper compromise. Fail-closed on a shape we don't recognize.
           V=$(python - <<'PY'
           import json, re, sys, time, urllib.request
           for i in range(3):
@@ -84,8 +103,8 @@ jobs:
           python -m venv /tmp/smoke-env
           # Unpinned by design (Scorecard Pinned-Dependencies warns here): this is the end user's
           # own `pip install` from PyPI, and hashes read back from PyPI would prove nothing.
-          # 3 short retries for a transient network blip only — NOT the release job's 20x30s
-          # index-propagation loop; the version this installs has been public for days.
+          # 3 short retries for a transient network blip only. This is NOT the release job's 20x30s
+          # index-propagation loop: the version this installs has been public for days.
           for i in 1 2 3; do
             if /tmp/smoke-env/bin/pip install --quiet "proximo-proxmox${EXTRAS}==${V}" ${PIN:+"$PIN"}; then
               echo "installed proximo-proxmox${EXTRAS}==${V} on attempt $i"; exit 0
@@ -94,18 +113,15 @@ jobs:
           done
           echo "::error::fresh resolve of proximo-proxmox${EXTRAS}==${V} failed — adopter installs are breaking"; exit 1
       - name: Cold-start the installed server over stdio (shared verifier)
+        # The verifier is an MCP client, so it runs on a leg that has the MCP library.
+        if: contains(matrix.extras, 'mcp-')
         env:
           PROXIMO_SMOKE_VERSION: ${{ steps.latest.outputs.version }}
         run: /tmp/smoke-env/bin/python scripts/pypi_smoke.py
-      - name: Optional faces and their declared deps import together (extras leg only)
-        if: matrix.extras != ''
-        # The pacioli lesson: verifying the bare package while the extra ships the door called
-        # a dead door verified. Two layers, both needed (the first
-        # draft imported only the face modules, and every face defers `import uvicorn` into
-        # serve time, so a broken ASGI stack would have smiled through): the REAL face modules
-        # (the shims defer imports, so only these exercise the faces' import-time code), plus
-        # every dep the extras declare, by name. uvicorn/starlette also ride in transitively
-        # via mcp itself, so "missing" can't happen for those two — this still catches a
-        # fresh-resolved release of any of them that breaks at import. a2a (a2a-sdk) and jwt
-        # (PyJWT via a2a-sdk[signing]) are genuinely extras-only.
-        run: /tmp/smoke-env/bin/python -c "import proximo.core.doors.a2a.app, proximo.core.doors.rest, proximo.core.doors.mcp_http, uvicorn, starlette, cryptography, a2a, jwt; print('faces + declared extra deps import clean')"
+      - name: The door and the libraries of its extra import
+        # A check of the bare package proves nothing about a door that an extra ships. Two
+        # layers, both needed: the modules of the door, plus the libraries of its extra, by
+        # name. A door imports `uvicorn` only when it serves, so an import of the door alone
+        # does not show a broken ASGI stack. This catches a fresh-resolved release of a
+        # library that breaks at import.
+        run: /tmp/smoke-env/bin/python -c "import ${{ matrix.imports }}; print('the door and the libraries of its extra import')"

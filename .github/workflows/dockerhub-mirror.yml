@@ -1,13 +1,12 @@
 name: Mirror image → Docker Hub
 
 # Copy the already-built GHCR image to Docker Hub *by reference* (same multi-arch
-# digest, no rebuild) so the container path gets a readable pull_count — GHCR does
+# digest, no rebuild). This gives the container path a readable pull_count: GHCR does
 # not expose pull counts, Docker Hub does.
 #
 # Two ways in:
 #   • called by release.yml after the GHCR image is pushed (automatic, every release)
-#   • run by hand (workflow_dispatch) to mirror any existing GHCR tag — used to
-#     backfill the current release so the metric starts today.
+#   • run by hand (workflow_dispatch) to mirror any existing GHCR tag
 on:
   workflow_dispatch:
     inputs:
@@ -29,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: read   # read the source image from GHCR (public today; robust if it ever flips private)
+      packages: read   # read the source image from GHCR (works for a public and for a private image)
     env:
       # Username is not a secret (it's the public namespace); only the token is.
       # Steps self-skip when the token is unset, so a run without the secret is a

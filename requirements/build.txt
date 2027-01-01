@@ -43,4 +43,4 @@ trove-classifiers==2026.6.1.19 \
     --hash=sha256:ab4c4ec93cc4a4e7815fa759906e05e6bb3f2fbd92ea0f897288c6a43efd15b3 \
     --hash=sha256:c5132b4b61a829d11cfbd2d72e97f20a45ed6edb95e45c5efdeb5e00836b2745
     # via hatchling
-# input-sha256: e2c993aeaf0643066d70596e682ef2fbd00394951b48b630d1ef9c6ae55d7cb8
+# input-sha256: a6699089a7c299b543590290c5d23ade62409d33cedc5782052e754fdec1bc3b

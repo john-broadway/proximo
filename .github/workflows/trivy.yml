@@ -50,17 +50,11 @@ jobs:
           output: trivy-results.sarif
           severity: CRITICAL,HIGH
           ignore-unfixed: true   # only actionable findings (an upstream fix exists)
-          # BLOCKING (graduated 2026-07-01, the same on-ramp pip-audit graduated from).
-          # Baseline confirmed clean via the Security tab's own history, not local
-          # reasoning: every Trivy analysis on `main` since this job's first run
-          # (17/17, 2026-06-24 -> 2026-06-30, `results_count: 0` each time per
-          # `gh api repos/.../code-scanning/analyses?tool_name=Trivy`) found zero
-          # fixable CRITICAL/HIGH findings, across multiple pulls of the
-          # python:3.13-slim base of that day — so this isn't one lucky scan. The base is now
-          # digest-pinned (Dockerfile) and bumped weekly by Dependabot; this job
+          # BLOCKING: a fixable CRITICAL/HIGH finding reds this job. The base is
+          # digest-pinned (Dockerfile) and bumped weekly by Dependabot. This job
           # re-scans the pinned digest on every push to main and weekly (not on the
-          # bump PR itself — no pull_request trigger here), so a newly-disclosed base
-          # CVE reds CI on the next main run — which is the point of the gate.
+          # bump PR itself: no pull_request trigger here), so a newly-disclosed base
+          # CVE reds CI on the next main run, which is the point of the gate.
           exit-code: '1'
 
       - name: Upload Trivy SARIF

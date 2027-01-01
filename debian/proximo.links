@@ -1,1 +1,11 @@
+opt/venvs/proximo/bin/proximo-mcp-stdio usr/bin/proximo-mcp-stdio
+opt/venvs/proximo/bin/proximo-mcp-http usr/bin/proximo-mcp-http
+opt/venvs/proximo/bin/proximo-rest usr/bin/proximo-rest
+opt/venvs/proximo/bin/proximo-a2a usr/bin/proximo-a2a
+opt/venvs/proximo/bin/proximo-shell usr/bin/proximo-shell
 opt/venvs/proximo/bin/proximo usr/bin/proximo
+usr/share/man/man1/proximo-mcp-stdio.1.gz usr/share/man/man1/proximo-mcp-http.1.gz
+usr/share/man/man1/proximo-mcp-stdio.1.gz usr/share/man/man1/proximo-rest.1.gz
+usr/share/man/man1/proximo-mcp-stdio.1.gz usr/share/man/man1/proximo-a2a.1.gz
+usr/share/man/man1/proximo-mcp-stdio.1.gz usr/share/man/man1/proximo-shell.1.gz
+usr/share/man/man1/proximo-mcp-stdio.1.gz usr/share/man/man1/proximo.1.gz

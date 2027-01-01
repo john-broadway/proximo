@@ -3,18 +3,18 @@
 
 Version locations kept in sync: pyproject.toml, src/proximo/__init__.py,
 CHANGELOG.md (has a release heading), server.json (the MCP registry
-manifest — its top-level `version` plus every `packages[].version`), the
+manifest: its top-level `version`, each `packages[].version` and each image tag), the
 Debian man page `.TH` stamp, and the top `debian/changelog` entry's upstream
 version. (The man-page stamp auto-bumps on `set`; the Debian changelog entry
 is human-added like CHANGELOG.md and only verified here.)
 
 Consumed by:
-  - tests/test_version_consistency.py  (the always-on gate)
-  - tests/test_version_tools.py        (set_version unit tests)
+  - tests/repository/test_the_version_is_the_same_in_each_place.py  (the always-on gate)
+  - tests/repository/test_set_version_writes_the_version_in_each_place.py        (set_version unit tests)
   - scripts/release.sh                 (set_version on release)
   - .github/workflows, .gitea/workflows (python scripts/version_tools.py check)
 
-Stdlib only — tomllib ships on the project's Python floor (>=3.13).
+Stdlib only: tomllib ships on the project's Python floor (>=3.13).
 """
 from __future__ import annotations
 
@@ -29,12 +29,14 @@ PYPROJECT = "pyproject.toml"
 INIT = "src/proximo/__init__.py"
 CHANGELOG = "CHANGELOG.md"
 SERVER_JSON = "server.json"
-MANPAGE = "debian/proximo.1"
+MANPAGE = "debian/proximo-mcp-stdio.1"
 DEBIAN_CHANGELOG = "debian/changelog"
 
 _INIT_RE = re.compile(r'(?m)^__version__\s*=\s*"([^"]+)"')
 _HEADING_RE = re.compile(r'(?m)^##\s*\[([^\]]+)\]')
 _SERVER_JSON_VERSION_RE = re.compile(r'"version"\s*:\s*"[^"]*"')
+#: The image of the registry entry: `"identifier": "ghcr.io/<owner>/<image>:<version>"`.
+_SERVER_JSON_IMAGE_RE = re.compile(r'("identifier"\s*:\s*"[a-z0-9.-]+/[^":]+:)[^"]*"')
 # man page .TH line:  .TH PROXIMO 1 "July 2026" "proximo 0.15.0" "User Commands"
 _MANPAGE_RE = re.compile(r'"proximo\s+([0-9][^"]*)"')
 # debian/changelog top entry:  proximo (0.15.0-1) UNRELEASED; ...
@@ -55,7 +57,7 @@ def read_init_version(root: Path) -> str:
 
 def read_server_json_versions(root: Path) -> list[tuple[str, str]]:
     """Return (label, version) for every version field in server.json (the MCP
-    registry manifest): the top-level `version` plus each `packages[].version`.
+    registry manifest): the top-level `version`, each `packages[].version` and each image tag.
     """
     data = json.loads((root / SERVER_JSON).read_text(encoding="utf-8"))
     versions: list[tuple[str, str]] = []
@@ -65,6 +67,9 @@ def read_server_json_versions(root: Path) -> list[tuple[str, str]]:
         if "version" in pkg:
             ident = pkg.get("identifier", f"packages[{i}]")
             versions.append((f"{SERVER_JSON} packages[{i}] ({ident}) version", pkg["version"]))
+        if pkg.get("registryType") == "oci":      # an image has no `version`: its tag is the version
+            ident = pkg.get("identifier", "")
+            versions.append((f"{SERVER_JSON} packages[{i}] ({ident}) image tag", ident.rpartition(":")[2]))
     return versions
 
 
@@ -110,7 +115,7 @@ def check_consistency(root: Path) -> list[str]:
             f"CHANGELOG has no '## [{py}]' heading for version {py!r} "
             f"(add the release entry — a bare '## [Unreleased]' does not satisfy this)"
         )
-    # Debian packaging is optional in a checkout — only enforce these when the files exist.
+    # Debian packaging is optional in a checkout: enforce these only when the files exist.
     if (root / MANPAGE).exists():
         man = read_manpage_version(root)
         if man != py:
@@ -142,8 +147,8 @@ def check_release(root: Path, tag_version: str) -> list[str]:
 
 
 def set_version(root: Path, version: str) -> None:
-    """Rewrite the version in pyproject.toml, src/proximo/__init__.py, and every
-    version field in server.json (top-level + each packages[] entry)."""
+    """Rewrite the version in pyproject.toml, src/proximo/__init__.py, every
+    version field in server.json (top-level + each packages[] entry) and the man page stamp."""
     pp = root / PYPROJECT
     pp_new, n = re.subn(
         r'(?m)^version\s*=\s*"[^"]*"', f'version = "{version}"',
@@ -167,11 +172,12 @@ def set_version(root: Path, version: str) -> None:
     sj_new, n = _SERVER_JSON_VERSION_RE.subn(f'"version": "{version}"', sj_text)
     if n == 0:
         raise ValueError(f'expected at least one "version": ... field in {SERVER_JSON}, found 0')
+    sj_new = _SERVER_JSON_IMAGE_RE.sub(rf'\g<1>{version}"', sj_new)
     sj.write_text(sj_new, encoding="utf-8")
 
     # Man-page .TH stamp auto-bumps (a plain literal), when the packaging file is present; the
-    # debian/changelog entry is NOT rewritten here — a native-package changelog is human-authored
-    # append-a-dated-entry, verified by check_consistency.
+    # debian/changelog entry is NOT rewritten here: a person adds each dated entry, and
+    # check_consistency verifies it.
     mp = root / MANPAGE
     if mp.exists():
         mp_new, n = _MANPAGE_RE.subn(f'"proximo {version}"', mp.read_text(encoding="utf-8"), count=1)

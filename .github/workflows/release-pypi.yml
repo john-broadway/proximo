@@ -1,7 +1,7 @@
 name: Release — PyPI (Trusted Publishing)
 
 # Tokenless publish to PyPI via OIDC, gated behind the `pypi` Environment's
-# required-reviewer rule (John approves before anything goes public).
+# required-reviewer rule (the owner approves before anything goes public).
 #   - real release: when a GitHub Release is published
 #   - dry run:      workflow_dispatch -> TestPyPI (prove the OIDC path first)
 on:
@@ -14,9 +14,9 @@ on:
         required: true
         default: testpypi
         type: choice
-        options: [testpypi, pypi, verify-only]
+        options: [testpypi, pypi, verify-only, products]
       verify-version:
-        description: "For verify-only: the published tag to verify (v0.33.0 or later — older wheels predate the _mcpcompat seam scripts/pypi_smoke.py imports, and the script refuses them by name)"
+        description: "For verify-only: the published tag to verify (a tag that publishes the `proximo-mcp-stdio` command)"
         required: false
         default: ""
 
@@ -24,9 +24,9 @@ permissions:
   contents: read
 
 jobs:
-  # Don't publish a wheel whose suite is red. release.yml gates the GHCR image on its own `test`
-  # job, but nothing gated the PyPI path — publish-pypi needed only `build`, so a green-build /
-  # red-test commit could be published on one approval click. Mirrors ci.yml's `test` on 3.13.
+  # Don't publish a wheel whose suite is red. publish-pypi needs this job as well as `build`, so
+  # one approval click cannot publish a green-build / red-test commit. release.yml gates the GHCR
+  # image on its own `test` job. Mirrors ci.yml's `test` on 3.13.
   test:
     runs-on: ubuntu-latest
     steps:
@@ -64,9 +64,9 @@ jobs:
           python -m pip install --require-hashes -r requirements/build.txt
           python -m build --no-isolation
 
-      # Receipts: a CycloneDX SBOM for the *published wheel's* dependency tree —
-      # generated from a clean venv with exactly the wheel installed, kept OUT of
-      # dist/ so the PyPI publish step never sees it. (The container image already
+      # Receipts: a CycloneDX SBOM for the *published wheel's* dependency tree.
+      # The step generates it from a clean venv with exactly the wheel installed. The step keeps
+      # it OUT of dist/ so the PyPI publish step never sees it. (The container image
       # ships an SPDX SBOM; this covers the pip/uvx install path.)
       - name: Generate CycloneDX SBOM for the wheel
         run: |
@@ -96,7 +96,7 @@ jobs:
       # PROVE, at the artifact layer: a sigstore-signed build-provenance attestation
       # over the exact sdist + wheel that ship. Verifiable with
       # `gh attestation verify <file> --owner john-broadway`. This is the same
-      # first-party action the GHCR image already uses (release.yml).
+      # first-party action the GHCR image uses (release.yml).
       - name: Attest build provenance for the release artifacts (real releases only)
         if: github.event_name == 'release'
         id: attest
@@ -121,8 +121,8 @@ jobs:
   # the same script CI runs, in a clean Debian 13 container; attach-deb below attaches it.
   deb:
     runs-on: ubuntu-latest
-    # debian:13, pinned by digest: the manifest list the registry answered for tag 13 on
-    # 2026-12-15 (read from registry-1.docker.io, not typed). Move it on purpose, with a rebuild.
+    # debian:13, pinned by digest: the manifest list that registry-1.docker.io answers for tag 13.
+    # Move it on purpose, with a rebuild.
     container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     steps:
       - name: Git, so checkout takes a real clone
@@ -184,10 +184,10 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   publish-pypi:
-    needs: [build, test, deb]   # no publish over a red suite (F2) or a red .deb: PyPI takes a version once
+    needs: [build, test, deb]   # no publish over a red suite or a red .deb: PyPI takes a version once
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi')
     runs-on: ubuntu-latest
-    environment: pypi    # required-reviewer rule pauses here for John's approval
+    environment: pypi    # required-reviewer rule pauses here for the owner's approval
     permissions:
       id-token: write    # OIDC — no token/secret
     steps:
@@ -197,22 +197,66 @@ jobs:
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
 
+  # The four product packages (docs/NAMES.md, section 3): proximo-pve, proximo-pbs, proximo-pmg and
+  # proximo-pdm. Each is built from this tree by scripts/build_product_packages.py and uploaded by its
+  # own trusted publisher. PyPI allows one publisher for one set of repository, workflow and
+  # environment, so each package has its own environment: pypi-pve, pypi-pbs, pypi-pmg, pypi-pdm.
+  # The job runs after proximo-proxmox is uploaded, so a failure here cannot stop that upload.
+  # One leg does not stop the others. `skip-existing` lets a dispatch with the target `products`
+  # upload a package that was not uploaded before, from the tag of a release: PyPI keeps the
+  # files that it has. This is for a publisher that was registered later.
+  publish-product:
+    needs: [build, test, publish-pypi]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.test.result == 'success' &&
+          (((github.event_name == 'release' ||
+             (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi')) &&
+            needs.publish-pypi.result == 'success') ||
+           (github.event_name == 'workflow_dispatch' && inputs.target == 'products')) }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        product: [pve, pbs, pmg, pdm]
+    environment: pypi-${{ matrix.product }}
+    permissions:
+      contents: read
+      id-token: write    # OIDC — no token/secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the wheel of the product
+        run: uv run python scripts/build_product_packages.py --out product-dist ${{ matrix.product }}
+      - name: Start its door before the upload
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          wheel="$(ls product-dist/proximo_${{ matrix.product }}-*.whl)"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" "${wheel}[mcp-stdio]"
+          version="$("$RUNNER_TEMP/venv/bin/python" -c 'import proximo; print(proximo.__version__)')"
+          PROXIMO_SMOKE_VERSION="$version" "$RUNNER_TEMP/venv/bin/python" scripts/pypi_smoke.py
+          rm -f product-dist/.gitignore
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: product-dist/
+          skip-existing: true
+
   # Prove the PUBLISHED wheel actually runs: install it from PyPI into a clean venv and drive a
-  # real MCP `initialize` + `tools/list` over stdio. Until now read-back was manual ("6/6 by
-  # hand") and nothing executed the shipped artifact's entrypoint. Real releases only — a
-  # workflow_dispatch has no tag to install. No permissions needed (installs from PyPI, writes
-  # only a temp script); the version assertion also proves it's the TAGGED wheel, not a stale
+  # real MCP `initialize` + `tools/list` over stdio. The `test` job runs the tree, not the shipped
+  # artifact. This job needs only the read of the checkout (it installs from PyPI).
+  # The version assertion also proves it's the TAGGED wheel, not a stale
   # cache hit. Runs on every path that publishes to real PyPI (release, dispatch-to-pypi) and
-  # on verify-only dispatch. The client venv is PINNED to mcp 2.x and the resolved major asserted,
-  # because an unpinned install silently follows whatever PyPI resolves that day (the v0.33.0 run
-  # resolved mcp 2.0.0 and this job's 1.x-spelled `serverInfo` read broke on the client side while
-  # the published server answered fine).
+  # on verify-only dispatch. The client venv is PINNED to mcp 2.x and the resolved major asserted.
+  # An unpinned install silently follows whatever PyPI resolves that day, and a new major
+  # can break the client side while the published server answers fine.
   verify-pypi:
     needs: publish-pypi
-    # Three ways in: a real release (only after its publish succeeded), a dispatch-to-pypi
-    # (same — a manual production publish gets the same proof), or a verify-only dispatch
-    # against a version ALREADY on PyPI (publish-pypi is skipped then, hence the
-    # !cancelled() — a bare `if` would let the skipped need skip us too). A dispatch with
+    # Three ways in:
+    #   - a real release, only after its publish succeeded.
+    #   - a dispatch-to-pypi, also only after its publish succeeded.
+    #     A manual production publish gets the same proof.
+    #   - a verify-only dispatch against a version ALREADY on PyPI.
+    # publish-pypi is skipped on a verify-only dispatch, hence the !cancelled(). A bare `if`
+    # would let the skipped need skip us too. A dispatch with
     # an empty verify-version fails RED in the first step rather than skipping: a run that
     # verified nothing must never read as green.
     if: >-
@@ -223,13 +267,13 @@ jobs:
              (inputs.target == 'pypi' && needs.publish-pypi.result == 'success')))) }}
     runs-on: ubuntu-latest
     permissions:
-      contents: read   # checkout below — the cold-start verifier is scripts/pypi_smoke.py now
+      contents: read   # checkout below: the cold-start verifier is scripts/pypi_smoke.py
     env:
       VERSION: ${{ github.event_name == 'release' && github.ref_name || inputs.verify-version }}
     steps:
-      # Checkout only for scripts/pypi_smoke.py — the SHARED cold-start verifier this job's
-      # inline copy was extracted into (2026-08-20), so the daily pypi-smoke.yml exercises the
-      # same code and this release-day path can no longer rot unexecuted between releases. On a
+      # Checkout only for scripts/pypi_smoke.py, the SHARED cold-start verifier. The daily
+      # pypi-smoke.yml exercises the
+      # same code, so this release-day path does not rot unexecuted between releases. On a
       # release event this ref IS the tag, so the script matches the release being verified.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -244,24 +288,24 @@ jobs:
           set -euo pipefail
           V="${VERSION#v}"
           PIN="mcp>=2,<3"
+          # The MCP library is the extra `mcp-stdio`, as for each other door. A pin alone does not install it.
           # Unpinned by design (Scorecard Pinned-Dependencies warns here): this is the end user's
           # own `pip install` from PyPI; built == uploaded is proven by the attestation above.
           python -m venv /tmp/verify-env
           for i in $(seq 1 20); do
-            if /tmp/verify-env/bin/pip install --quiet "proximo-proxmox==$V" "$PIN"; then
-              echo "installed proximo-proxmox==$V on attempt $i"; exit 0
+            if /tmp/verify-env/bin/pip install --quiet "proximo-proxmox[mcp-stdio]==$V" "$PIN"; then
+              echo "installed proximo-proxmox[mcp-stdio]==$V on attempt $i"; exit 0
             fi
             echo "not on PyPI yet (attempt $i/20) — waiting 30s"; sleep 30
           done
-          echo "::error::proximo-proxmox==$V never became installable from PyPI"; exit 1
+          echo "::error::proximo-proxmox[mcp-stdio]==$V never became installable from PyPI"; exit 1
       - name: Assert the client venv resolved mcp 2.x
         run: |
           /tmp/verify-env/bin/python -c "import importlib.metadata as m; v = m.version('mcp'); assert v.split('.')[0] == '2', f'the verify venv resolved mcp {v}'; print('mcp', v)"
       - name: Cold-start the server over stdio and assert version + tools/list
-        # The verifier body lived inline here until 2026-08-20; it moved to
-        # scripts/pypi_smoke.py (every check preserved; the per-major serverInfo read now
-        # routes through the installed wheel's own _mcpcompat seam, which floors verify-only
-        # at v0.33.0) so the daily pypi-smoke.yml runs the identical check and this
+        # The verifier is scripts/pypi_smoke.py. It reads serverInfo in the JSON object of
+        # the MCP wire, whose names are the same in each major version of the SDK. The daily
+        # pypi-smoke.yml runs the identical check, so this
         # release-day step is exercised every day instead of only at release time. The script
         # runs inside the verify venv (it imports the mcp client) and finds the server binary
         # beside its own interpreter.

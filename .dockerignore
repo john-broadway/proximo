@@ -24,6 +24,7 @@ uv.lock
 # Tests, dev smokes, local scratch — not needed at runtime
 tests/
 scripts/
+fuzz/
 .scratch/
 
 # Stray local artifacts

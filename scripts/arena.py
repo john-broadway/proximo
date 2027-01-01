@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The arena inventory: every published address, by the verdict the engine gives it, armed.
+"""The arena inventory: every published path, by the verdict the engine gives it, armed.
 
-GENERATED, NEVER HAND-EDITED (`python scripts/arena.py > docs/arena.md`; tests/test_arena.py
-refuses a stale copy). John, 2026-10-04: "equip the fighter for the arena, allow them to enter
-the arena from any gate offered." A reviewer reads this table, never a claim about it: the
-classes are the engine's own (`govern()`'s order), the counts are the table's, and the held and
-gated rows carry their sentences so what the door refuses on purpose is read, not inferred.
+GENERATED, NEVER HAND-EDITED (`python scripts/arena.py > docs/arena.md`;
+tests/vendor/test_every_published_mutation_has_a_verdict.py
+refuses a stale copy). A reviewer reads this table, never a claim about it. The classes are the
+engine's own (`govern()`'s order), and the counts are the table's. The held and gated rows carry
+their sentences, so a reviewer reads what the door refuses on purpose and does not infer it.
 """
 from __future__ import annotations
 
@@ -16,22 +16,23 @@ from collections import Counter
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
-from proximo.core.engine import engine, spine, undo  # noqa: E402
+from proximo.core import gates, governance, target_state  # noqa: E402
+from proximo.core.row import MUTATE, READ, Row  # noqa: E402
 
-PLANES = ("pve", "pbs", "pmg", "pdm")
+PRODUCTS = ("pve", "pbs", "pmg", "pdm")
 CLASSES = (
     ("read", "reads served"),
-    ("open", "mutations open to an armed operator (tiered)"),
+    ("open", "mutations open to an armed operator"),
     ("opt-in", "opened by an operator switch: a command is judged like any mutation, a read like any read "
                "(guest agent, container and node shell)"),
     ("download", "the download lane: bytes land on this host under a cap once PROXIMO_ENABLE_DOWNLOAD is on"),
-    ("held", "mutations refused on purpose, with a sentence (`needs=held`)"),
+    ("held", "calls refused on purpose, with a sentence (`needs=held`)"),
     ("stream", "hard-gated, served by nothing"),
     ("tunnel", "excluded: not a JSON call (protocol upgrades, console tickets, a deprecated alias)"),
 )
 
 
-def classify(row: engine.Row) -> str:
+def classify(row: Row) -> str:
     if row.excluded:
         return "tunnel"
     lane = row.lane
@@ -39,19 +40,14 @@ def classify(row: engine.Row) -> str:
         return "stream"
     if lane == "download":
         return "download"
-    if row.access == engine.READ:
-        return "opt-in" if row.gate else "read"     # an agent read is served only once opted in
     if row.held:
-        return "held"
-    judged = isinstance(row.tier, str) and row.tier in engine.TIERS
-    if row.gate:         # an opt-in lane: judged like any mutation once the operator opts in
-        return "opt-in" if judged else "SILENT"
-    if judged:
-        return "open"
-    return "SILENT"      # a published mutation with no verdict: tests/test_arena.py is red
+        return "held"                               # a GET also: PBS publishes one GET that destroys
+    if row.access == READ:
+        return "opt-in" if row.gate else "read"     # an agent read is served only once opted in
+    return "opt-in" if row.gate else "open"     # an opt-in lane is judged like any mutation once opted in
 
 
-def tunnel_kind(row: engine.Row) -> str:
+def tunnel_kind(row: Row) -> str:
     tail = row.path.rsplit("/", 1)[-1]
     if row.path.startswith("/config/whitelist"):
         return "deprecated alias (pmg `/config/whitelist` = `/config/welcomelist`, which is served)"
@@ -60,19 +56,19 @@ def tunnel_kind(row: engine.Row) -> str:
     return "protocol upgrade (websocket, backup and reader protocols, migration tunnels)"
 
 
-def put_back(row: engine.Row) -> str:
+def put_back(row: Row) -> str:
     """What UNDO can do for one served mutation, by the engine's own rules and nobody's estimate:
-    `engine._readback_twin` decides whether the record is captured before the write, and the
+    `target_state._read_back_twin` decides whether the record is captured before the write, and the
     restore's own conditions (`undo.restore`) decide whether a capture can be written back."""
-    if engine._readback_twin(row, None, False) is None:
+    if target_state._read_back_twin(row, None, False) is None:
         return "none"                                  # no served read at the path: nothing is captured
     if row.creates:
         return "create"                                # a judged create: the restore is its DELETE
-    if engine.table()[(row.product, "GET", row.twin)].row is not None:
+    if governance.table()[(row.product, "GET", row.twin)].row is not None:
         return "kept"                                  # the read is a LIST: `undo.restore` writes back a record only
-    if row.method == "PUT" and undo._body(row):
+    if row.method == "PUT" and target_state.write_body(row):
         return "put"
-    if row.method == "POST" and undo.same_write(row) is not None:
+    if row.method == "POST" and target_state.same_write(row) is not None:
         return "put"
     return "kept"                                      # captured on the receipt; the vendor publishes no write back
 
@@ -88,32 +84,30 @@ UNDO_CLASSES = (
 
 
 def render() -> str:
-    rows = list(engine.table().values())
+    rows = list(governance.table().values())
     by = Counter(classify(r) for r in rows)
-    per = {p: Counter(classify(r) for r in rows if r.product == p) for p in PLANES}
+    per = {p: Counter(classify(r) for r in rows if r.product == p) for p in PRODUCTS}
     out = ["# The arena", "",
-           "Every address the four Proxmox products publish, by the verdict the engine gives it to an",
-           "armed operator. Generated by `scripts/arena.py`; `tests/test_arena.py` refuses a stale copy",
+           "Every path the four Proxmox products publish, by the verdict the engine gives it to an",
+           "armed operator. Generated by `scripts/arena.py`; "
+           "`tests/vendor/test_every_published_mutation_has_a_verdict.py` refuses a stale copy",
            "and refuses a published mutation with no verdict at all.", "",
-           "| class | total | " + " | ".join(PLANES) + " |", "|---|---|" + "---|" * len(PLANES)]
+           "| class | total | " + " | ".join(PRODUCTS) + " |", "|---|---|" + "---|" * len(PRODUCTS)]
     for key, label in CLASSES:
-        out.append(f"| {label} | {by[key]} | " + " | ".join(str(per[p][key]) for p in PLANES) + " |")
-    totals = " | ".join(str(sum(per[p].values())) for p in PLANES)
-    out.append(f"| **every published address** | **{len(rows)}** | {totals} |")
+        out.append(f"| {label} | {by[key]} | " + " | ".join(str(per[p][key]) for p in PRODUCTS) + " |")
+    totals = " | ".join(str(sum(per[p].values())) for p in PRODUCTS)
+    out.append(f"| **every published path** | **{len(rows)}** | {totals} |")
     shell = sum(1 for r in rows if r.wire == "ssh")
-    out += ["", f"Of the {len(rows)} rows, {len(rows) - shell} are addresses the vendor publishes and {shell} are the "
-                "shell lane's own. The README's address count is read from this line (`scripts/copy_ripple_check.py`)."]
-    if by["SILENT"]:
-        out += ["", f"**{by['SILENT']} published mutation(s) have NO verdict** (the guard is red):",
-                *(f"- `{r.key}`" for r in rows if classify(r) == "SILENT")]
-    served = [r for r in rows if classify(r) == "open" or (classify(r) == "opt-in" and r.access == engine.MUTATE)]
-    was = os.environ.pop(spine.UNDO_ENV, None)         # the table is of the default, whatever this shell holds
+    out += ["", f"Of the {len(rows)} rows, {len(rows) - shell} are paths the vendor publishes and {shell} are the "
+                "shell lane's own."]
+    served = [r for r in rows if classify(r) == "open" or (classify(r) == "opt-in" and r.access == MUTATE)]
+    was = os.environ.pop(gates.UNDO_ENV, None)         # the table is of the default, whatever this shell holds
     try:
         back = Counter(put_back(r) for r in served)
     finally:
         if was is not None:
-            os.environ[spine.UNDO_ENV] = was
-    shown = sum(1 for r in served if engine._read_of(r)[0] is not None)
+            os.environ[gates.UNDO_ENV] = was
+    shown = sum(1 for r in served if target_state._read_of(r)[0] is not None)
     out += ["", "## Undo: what a served mutation leaves to put back", "",
             f"Of the {len(served)} mutations an armed operator can reach (open, or behind a lane's switch), with",
             "`PROXIMO_UNDO` at its default. The classes are the engine's own capture rule and the restore's own",
@@ -126,9 +120,9 @@ def render() -> str:
             "read of the record, or of the guest's state for an action on it."]
     out += ["", "## Held: refused on purpose", "",
             "A held line is a judgement with a sentence, read by `govern()` before arm. Opening one is a",
-            "line moved from `[tier.held]` to `[tier]` in `tiers.toml`, John's hand by name.", ""]
+            "line removed from `[held]` in `held.toml`, by the owner of the record.", ""]
     for r in sorted((r for r in rows if classify(r) == "held"), key=lambda r: r.key):
-        out.append(f"- `{r.key}`: {r.held.split(' [Claude')[0]}")
+        out.append(f"- `{r.key}`: {r.held}")
     out += ["", "## The download lane", "",
             "A byte stream, not JSON: the bytes land under `PROXIMO_RESTORE_DIR` in a fresh private directory,",
             "capped by `PROXIMO_RESTORE_MAX_BYTES`, and the answer carries the path, the count and the sha256.",

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "proximo-proxmox"
-version = "0.59.0"
+version = "0.60.0"
 description = "The governed client for Proxmox (PVE, PBS, PMG, PDM): plans, keeps the receipts, puts things back."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -22,15 +22,9 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-  # Official Model Context Protocol SDK: 2.x only (the owner's latest-only rule; the 1.x
-  # support is gone). The floor is the release the lock pins and the suite runs on. The <3
-  # ceiling excludes the unproven next major; tests/test_dependency_bounds.py holds both.
-  "mcp>=2.3.0,<3",
-  "httpx>=0.27,<1",  # Proxmox REST API client
-  # Imported directly in 43 modules (Field param docs, BeforeValidator coercion) but was
-  # only ever a transitive dep via mcp — a future mcp release dropping it would break every
-  # fresh install. Declared with the same major-bound discipline as the others.
-  "pydantic>=2,<3",
+  # The engine and the shell door need the client of the Proxmox REST API and nothing more. Each
+  # other door is an extra with the name of its door. tests/doors/test_the_core_runs_with_no_model.py holds the engine to this.
+  "httpx>=0.27,<1",
 ]
 
 [project.urls]
@@ -41,51 +35,54 @@ Issues = "https://github.com/john-broadway/proximo/issues"
 Changelog = "https://github.com/john-broadway/proximo/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-# The A2A (Agent2Agent) face is OPTIONAL — the MCP core keeps zero extra deps.
-# Install with: pip install 'proximo-proxmox[a2a]'  (adds the official a2a-sdk + an ASGI server).
-# a2a-sdk[signing] pulls PyJWT for the SIGNET card-signing helpers; cryptography is used directly
-# by proximo.core.doors.a2a.signing — declared explicitly rather than relied on transitively.
-# The cryptography FLOOR is the latest release (51.0.1); the security bound beneath it is GHSA-g6cj-pr64-35w5 (HIGH,
-# 2026-08-03) affects >=44,<50, so >=50 is what keeps an adopter out of the vulnerable range.
-# Don't lower it — and the floor is guarded, not merely asked for: the ceiling test only checks
-# that the next major is closed (a floor back at >=49 leaves it green, proven by mutation), so
-# test_the_cryptography_floor_excludes_the_bleichenbacher_range asserts the floor separately.
+# Each door that serves is an extra, and the extra has the name of the door (docs/NAMES.md).
+#     pip install 'proximo-proxmox[mcp-stdio]'   the MCP door on standard input and output
+#     pip install 'proximo-proxmox[mcp-http]'    the MCP door on HTTP
+#     pip install 'proximo-proxmox[rest]'        the REST door
+#     pip install 'proximo-proxmox[a2a]'         the A2A door
+# The shell door needs no extra.
+#
+# The MCP SDK is 2.x only. The floor is the release that the lock pins and the suite runs on. The <3
+# ceiling excludes the next major, which is not proven. tests/repository/test_every_dependency_bounds_its_major_version.py holds both.
+# a2a-sdk[http-server] brings
+# sse-starlette, which the JSON-RPC routes of the A2A SDK need.
+# tests/repository/test_every_dependency_bounds_its_major_version.py holds it here.
 # The starlette FLOOR is a behaviour floor: 1.7.0 is the first release whose Host check parses a
-# bracketed IPv6 Host (`[::1]:8080`); before it the check compared the text up to the first colon,
-# `[`, and a door bound to an IPv6 address could not be reached by that address at all. Held by
-# test_the_starlette_floor_is_the_first_release_that_parses_an_ipv6_host.
-a2a = ["a2a-sdk[signing]>=1.1,<2", "uvicorn>=0.30,<1", "starlette>=1.7.0,<2", "cryptography>=51.0.1,<52"]
-# The HTTP/OpenAPI face is OPTIONAL too — the full governed tool surface + trust funnel, the same
-# shared dispatch as A2A, served as plain REST for no-code clients (Open WebUI etc.). ASGI only; no a2a-sdk.
-# Install with: pip install 'proximo-proxmox[http]'
-# cryptography is for caller-badge verification (proximo.core.doors.badge) — ES256 JWS pins on this face.
-http = ["uvicorn>=0.30,<1", "starlette>=1.7.0,<2", "cryptography>=51.0.1,<52"]
-# The MCP-over-streamable-HTTP face is OPTIONAL — the SAME server instance the stdio door runs,
-# served over the SDK's native Streamable HTTP transport behind the shared perimeter guard (no
-# third-party stdio→HTTP bridge needed). The base dependency (mcp>=2.3.0,<3) already carries that
-# transport, so the extra carries only the ASGI stack. Install with: pip install 'proximo-proxmox[mcp-http]'
-mcp-http = ["uvicorn>=0.30,<1", "starlette>=1.7.0,<2", "cryptography>=51.0.1,<52"]
+# bracketed IPv6 Host (`[::1]:8080`). The check of an older release compares the text up to the first
+# colon, which is `[`. With such a release, a caller cannot reach a door bound to an IPv6 address by
+# that address at all. test_the_starlette_floor_is_the_first_release_that_parses_an_ipv6_host holds this.
+a2a = ["a2a-sdk[http-server]>=1.1,<2", "uvicorn>=0.30,<1", "starlette>=1.7.0,<2"]
+rest = ["uvicorn>=0.30,<1", "starlette>=1.7.0,<2"]
+mcp-stdio = ["mcp>=2.3.0,<3"]
+mcp-http = ["mcp>=2.3.0,<3", "uvicorn>=0.30,<1", "starlette>=1.7.0,<2"]
 dev = [
-  "pytest>=8", "pytest-asyncio>=1.4.0", "ruff>=0.6", "pyright>=1.1", "packaging>=24",
-  "a2a-sdk[signing]>=1.1", "uvicorn>=0.30", "starlette>=1.7.0", "cryptography>=51.0.1",  # A2A slice + SIGNET tests
+  "pytest>=8", "pytest-asyncio>=1.4.0", "pytest-xdist>=3.6", "ruff>=0.6", "pyright>=1.1", "packaging>=24",
+  "a2a-sdk[http-server]>=1.1", "uvicorn>=0.30", "starlette>=1.7.0", "cryptography>=51.0.1",  # the A2A door; the certificates of the tests
+  "mcp>=2.3.0",  # the two MCP doors
 ]
 
-[project.scripts]
-# THE GOVERNED CORE'S DOORS, and nothing else (the default-command swap, 2026-10-17). `proximo`
-# is the MCP door over stdio: six tools over every address the vendor publishes. The shell door
-# needs no model, no agent and no protocol: `proximo-core pve GET /nodes/pve1/status` from a bash
-# script or a cron job, and it carries the operator's verbs (`mint`, `doctor`, `badge`). The
-# network doors serve the same six tools behind the one perimeter. Same distribution, one
-# dependency graph; the core's import closure stays httpx-only and tests/test_closure.py asserts it.
-proximo = "proximo.core.doors.mcp:main"
-proximo-proxmox = "proximo.core.doors.mcp:main"   # alias matching the PyPI dist name (for `uvx proximo-proxmox`)
-proximo-core = "proximo.core.doors.cli:main"
-proximo-mcp-http = "proximo.core.doors.mcphttp:main"   # MCP over streamable HTTP (needs [mcp-http])
-proximo-http = "proximo.core.doors.http:main"           # REST, with an OpenAPI document (needs [http])
-proximo-a2a = "proximo.core.doors.a2a.door:main"        # an A2A agent with a signed card (needs [a2a])
+[dependency-groups]
+# Coverage-guided fuzzing (fuzz/, .github/workflows/fuzz.yml). A GROUP, not an extra and not dev: `uv sync
+# --all-extras` and the dev install never reach it. Atheris ships Linux x86_64 wheels only (cp312 to cp314, no sdist,
+# no macOS or arm64 wheel). So the marker limits it to that platform, and `uv sync --group fuzz` elsewhere installs
+# nothing and does not fail. The replay of the committed corpus (tests/repository/test_every_fuzz_seed_passes_its_oracle.py) needs no atheris at all.
+fuzz = ["atheris>=3.1.0; sys_platform == 'linux' and platform_machine == 'x86_64'"]
 
-# The lock resolves the newest mcp (2.x) and the published metadata says the same: the floor is
-# `mcp>=2.3.0,<3`, so 1.x is not admitted and no CI leg installs it. Proximo follows the latest
+[project.scripts]
+# One command for each door, and the command has the name of the door (docs/NAMES.md, section 3).
+# `proximo` is the short name of the shell door: it listens to nothing, and it needs no extra.
+# A door that serves needs its extra. The shell door needs no extra, and it has the verbs of an
+# operator (`proximo-shell doctor`). The import closure of the core stays httpx-only, and
+# tests/doors/test_the_core_runs_with_no_model.py holds that.
+proximo-mcp-stdio = "proximo.doors.mcp.stdio:main"   # MCP on standard input and output (needs [mcp-stdio])
+proximo-mcp-http = "proximo.doors.mcp.http:main"     # MCP on streamable HTTP (needs [mcp-http])
+proximo-rest = "proximo.doors.rest:main"             # REST, with an OpenAPI document (needs [rest])
+proximo-a2a = "proximo.doors.a2a:main"               # the A2A door (needs [a2a])
+proximo-shell = "proximo.doors.shell:main"           # the shell door
+proximo = "proximo.doors.shell:main"                 # the shell door, by its short name
+
+# The lock resolves the newest mcp (2.x) and the published metadata says the same: the floor of the
+# two MCP extras is `mcp>=2.3.0,<3`, so 1.x is not admitted and no CI leg installs it. Proximo follows the latest
 # major of the official SDK. Constrain (a [tool.uv] constraint) only to hold the lock BELOW what the metadata admits,
 # and say why.
 
@@ -93,14 +90,18 @@ proximo-a2a = "proximo.core.doors.a2a.door:main"        # an A2A agent with a si
 packages = ["src/proximo"]
 
 # The sdist is a SECOND publish path (PyPI hosts it alongside the wheel). Without an explicit allowlist
-# hatchling bundles the whole repo root — including .gitea/ (internal forge CI + the node-name deny
-# list), .remember/, CLAUDE.md, and the internal strategy docs. Ship ONLY the user-facing set, the same
+# hatchling bundles the whole repo root. That includes:
+#   - .gitea/ (internal gitea CI + the node-name deny list).
+#   - .remember/ and CLAUDE.md.
+#   - the internal strategy docs.
+# Ship ONLY the user-facing set, the same
 # way the github mirror is curated. Deny-by-default: add a path here on purpose, never by omission.
 [tool.hatch.build.targets.sdist]
 include = [
     "/src/proximo",
     "/README.md",
     "/docs/SETUP.md",
+    "/docs/outcomes.md",   # SETUP.md links to it
     "/CHANGELOG.md",
     "/LICENSE",
     "/LICENSES",
@@ -109,23 +110,18 @@ include = [
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-src = ["src", "tests"]
+src = ["src", "tests", "tests/*"]
 
 [tool.ruff.lint]
 # S = flake8-bandit (security): we run a hypervisor tool, lint for it.
 # C90 = mccabe cyclomatic complexity — a coarse readability gate, not a design verdict:
-# it's an early smell test that a function has too many branches to hold in your head at once
-# (2026-07-01: caught two ~200-line blast.py functions at complexity 32/28 before decomposition).
+# it's an early smell test that a function has too many branches to hold in your head at once.
 select = ["E", "F", "I", "UP", "B", "S", "C90"]
 
 [tool.ruff.lint.mccabe]
-# 21 is a CEILING, not a target: it is set by the single worst pre-existing function on the
-# whole tree today (plan_prune_grant in access.py, complexity 21) — not by blast.py, whose worst
-# function is now 6 post-refactor. Lower this only after a follow-up pass brings down the other
-# ~30 functions currently sitting between 10-21 (see `access.py`, `pmg.py`, `cluster_ops.py`,
-# `envelope.py`, `diagnose.py`, `storage_admin.py`, `access_users.py`); until then, 21 stops NEW
-# regressions above today's worst offender without failing the build on pre-existing debt this
-# gate wasn't scoped to fix.
+# 21 is a CEILING, not a target: it is the complexity of the most complex function of the tree
+# (`memory_main` in src/proximo/doors/shell.py). It stops a function that is more complex than that.
+# Lower it only after that function is simpler.
 max-complexity = 21
 
 [tool.ruff.lint.per-file-ignores]
@@ -134,6 +130,14 @@ max-complexity = 21
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# The tests lie in one folder for each part of Proximo. A test can use what a different test file holds. The shared
+# files (`conftest.py`, `estate_memory_remote.py`) lie in `tests/`. So each folder is on the path.
+pythonpath = ["tests", "tests/core", "tests/doctor", "tests/doors", "tests/estate", "tests/operator", "tests/repository",
+              "tests/vendor"]
+# A test that reads the clock is marked `timing`. The suite runs in two passes: every other test across the
+# cores (`pytest -n auto -m "not timing"`, pytest-xdist), then the timing tests alone (`pytest -m timing`), so
+# no measured run shares the machine with other workers. Bare `pytest` still runs everything in one process.
+markers = ["timing: the test reads the clock; it runs alone, in the serial pass"]
 
 [tool.pyright]
 # Type-check the shipped package only. Structural test doubles (_FakeApi, mock kwargs)

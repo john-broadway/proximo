@@ -1,8 +1,8 @@
 """Proximo — the governed client for Proxmox.
 
-Six tools over every address the four Proxmox products publish, governed by what each address
-is: planned, proven on a keyed ledger, undone where the vendor publishes a write to put the record
-back. The package is the core (`proximo.core`); every console script is one of its doors.
+Six tools cover each path that the four Proxmox products publish. What a path is governs each call:
+Proximo plans it, proves it on a keyed ledger, and can undo it where the vendor publishes a write that puts
+the record back. The core is `proximo.core`, and each console script is one of its doors.
 """
 
-__version__ = "0.59.0"
+__version__ = "0.60.0"

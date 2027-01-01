@@ -1,54 +1,40 @@
-# PLAN's notes: a consequence the tier cannot say, shown by the plan when the call's own arguments
-# meet a line's condition, and kept on the executing receipt.
+# PLAN's notes: a consequence that Proxmox publishes nowhere, shown by the plan and kept on the
+# executing receipt.
 #
-# A note is advice. It gates nothing: the tier is the one authored column that decides, and a
-# note never changes `allowed`, `reason` or `needs`. Its condition is a closed vocabulary of two,
-# read from the arguments alone (never a read of the target, so a plan is never quieter for
-# knowing less): `given` (each name present: a boolean read through the words `coerce_args` sends
-# the vendor, any other value given unless blank) and `not_given` (each name absent or false).
-# Only a definite answer silences a note: a value that cannot be told before the wire shows it.
-# A note with NO condition is a note that is on for every call to its address, and it says so in
-# so many words: `always = true` in place of `given` and `not_given` (John, 2026-10-25: the
-# rollback's "description and tags are not reverted" is always on). A condition left empty is
-# refused, so an always-on note cannot happen by accident. The tier's sentence stays the home of a
-# consequence that holds for a whole family; `always` is for one address inside a family whose
-# sentence says something else.
-# A line is keyed on the ADDRESS, like every record, and carries `says` (what the plan prints)
-# and `why` (the judgement, quoting the vendor). The build
-# refuses a line on an address that is not a served mutation, a note without exactly those four
-# keys (an empty side is written `[]`) or exactly `always`, `says` and `why`, an empty condition
-# without `always = true`, `always` with anything but true, a name the address does not publish or the path binds, a
-# name twice or on both sides, a sentence under four words or with space around it, or two notes
-# with one condition.
+# A note is advice: it never changes `allowed`, `reason` or `needs`. Its condition reads the
+# arguments alone, never the target.
 #
-# Why notes and not defaults: 0.44.2 sent `unique=1` on a restore unless it judged the restore in
-# place, by parsing the archive's volid for its source VMID. That is a client changing what the
-# vendor's call does; the core shows what the call will do and leaves the call alone.
-# A note is for what the vendor publishes NOWHERE. Where the vendor's own schema says it (a default,
-# a limit, a parameter's sentence), the plan shows the vendor's words (`published`) and no note is
-# written: a fact about how the vendor acts is the vendor's to state (John, 2026-11-27). A note's
-# `why` quotes the vendor's source, or says that the vendor publishes nothing about it.
+#   "product:METHOD /path" = [{ given = [...], not_given = [...], says = "..." }]
+#   "product:METHOD /path" = [{ always = true, says = "..." }]
+#
+#   given      each name is given: a boolean is true, any other value is not blank
+#   not_given  each name is absent or false. An empty side is written `[]`.
+#   always     true: the note shows on every call to the path
+#   says       the sentence that the plan prints
+#
+# The comment above a note says where it comes from. Where the schema of Proxmox says a thing
+# (a default, a limit), the plan shows the words of Proxmox and no note is written.
 [note]
 "pve:POST /nodes/{node}/qemu" = [
-  { given = ["archive"], not_given = ["unique"], says = "this restore keeps the backup's MAC and SMBIOS UUID. Right for rebuilding the same guest in place; for a copy beside a guest that may still run, pass unique=1, or two guests share one identity on the network.", why = "Vendor: unique 'Assign a unique random ethernet address.' qemu-server restores netN and smbios1 from the archive unless unique is set. Measured on PVE 9.2.2: a restore to a new VMID without unique kept the source's MAC and SMBIOS UUID, unique=1 gave new ones (#82, #100). [Claude, 2026-10-24; John: approved]" },
-]
-"pve:POST /nodes/{node}/lxc" = [
-  { given = ["restore"], not_given = ["unique"], says = "this restore keeps the backup's MAC. Right for rebuilding the same container in place; for a copy, pass unique=1, or two containers share one address on the network.", why = "Vendor: unique 'Assign a unique random ethernet address.' The vendor's own sentence; not measured live for containers (QEMU was, #100). [Claude, 2026-10-24; John: approved]" },
+  # Vendor: unique 'Assign a unique random ethernet address.' qemu-server restores netN and smbios1 from the archive unless unique is set. Measured on PVE 9.2.2: a restore to a new VMID without unique kept the source's MAC and SMBIOS UUID, unique=1 gave new ones.
+  { given = ["archive"], not_given = ["unique"], says = "this restore keeps the backup's MAC and SMBIOS UUID. Right for rebuilding the same guest in place; for a copy beside a guest that may still run, pass unique=1, or two guests share one identity on the network." },
 ]
 
-# A rollback discards what changed since the snapshot, and the family sentence says so. It is not
-# the whole of it: Proxmox does not snapshot a guest's description or tags, so the rollback leaves
-# them as they are now. The note is `always` because the rollback's one argument, `start`, has
-# nothing to do with it. Same sentence on the datacenter manager's proxy of each.
+# Proxmox does not snapshot a guest's description or tags, so a rollback leaves them as they are
+# now. The note is `always` because the rollback's one argument, `start`, has nothing to do with it.
 "pve:POST /nodes/{node}/lxc/{vmid}/snapshot/{snapname}/rollback" = [
-  { always = true, says = "the rollback does not revert the container's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot.", why = "Field: 0.7.3's rollback plan said it after dogfooding a live cluster, where a description set after the snapshot survived the rollback, and 0.44 kept saying it until the 0.45 cut. Proxmox keeps a guest's description and tags out of its snapshots. [Claude, 2026-10-25; John: owed row rollback-keeps-description-and-tags]" },
+  # Measured on a live cluster: a description set after the snapshot survives the rollback. Proxmox keeps a guest's description and tags out of its snapshots.
+  { always = true, says = "the rollback does not revert the container's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot." },
 ]
 "pve:POST /nodes/{node}/qemu/{vmid}/snapshot/{snapname}/rollback" = [
-  { always = true, says = "the rollback does not revert the VM's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot.", why = "Field: 0.7.3's rollback plan said it after dogfooding a live cluster, where a description set after the snapshot survived the rollback, and 0.44 kept saying it until the 0.45 cut. Proxmox keeps a guest's description and tags out of its snapshots. [Claude, 2026-10-25; John: owed row rollback-keeps-description-and-tags]" },
+  # Measured on a live cluster: a description set after the snapshot survives the rollback. Proxmox keeps a guest's description and tags out of its snapshots.
+  { always = true, says = "the rollback does not revert the VM's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot." },
 ]
 "pdm:POST /pve/remotes/{remote}/lxc/{vmid}/snapshot/{snapname}/rollback" = [
-  { always = true, says = "the rollback does not revert the container's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot.", why = "Field: 0.7.3's rollback plan said it after dogfooding a live cluster, where a description set after the snapshot survived the rollback, and 0.44 kept saying it until the 0.45 cut. The datacenter manager hands the rollback to the remote's own PVE, which keeps a guest's description and tags out of its snapshots. [Claude, 2026-10-25; John: owed row rollback-keeps-description-and-tags]" },
+  # Measured on a live cluster: a description set after the snapshot survives the rollback. The datacenter manager hands the rollback to the remote's own PVE, which keeps a guest's description and tags out of its snapshots.
+  { always = true, says = "the rollback does not revert the container's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot." },
 ]
 "pdm:POST /pve/remotes/{remote}/qemu/{vmid}/snapshot/{snapname}/rollback" = [
-  { always = true, says = "the rollback does not revert the VM's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot.", why = "Field: 0.7.3's rollback plan said it after dogfooding a live cluster, where a description set after the snapshot survived the rollback, and 0.44 kept saying it until the 0.45 cut. The datacenter manager hands the rollback to the remote's own PVE, which keeps a guest's description and tags out of its snapshots. [Claude, 2026-10-25; John: owed row rollback-keeps-description-and-tags]" },
+  # Measured on a live cluster: a description set after the snapshot survives the rollback. The datacenter manager hands the rollback to the remote's own PVE, which keeps a guest's description and tags out of its snapshots.
+  { always = true, says = "the rollback does not revert the VM's description or tags: Proxmox does not snapshot them, so they stay as they are now. Change them back by hand if they should match the snapshot." },
 ]

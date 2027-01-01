@@ -1,0 +1,2274 @@
+{
+ "5.0 for a whole number": {
+  "a2a": {
+   "keys": [
+    "matches",
+    "note",
+    "products",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "5.0 for a whole number",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_find: limit must be a whole number, not a decimal number"
+   ]
+  },
+  "rest": {
+   "error": "proximo_find: limit must be a whole number, not a decimal number",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "5.5 for a whole number": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_find: limit must be a whole number, not a decimal number"
+   ]
+  },
+  "call": "5.5 for a whole number",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_find: limit must be a whole number, not a decimal number"
+   ]
+  },
+  "rest": {
+   "error": "proximo_find: limit must be a whole number, not a decimal number",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "a field that no row has": {
+  "a2a": {
+   "rows": [
+    "execute"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_read' failed: fields: no key 'nope' in this record (Proxmox leaves out a key that is not set); it carries: 'a\\u202eb\\U000e0041c\\x1b[31md', 'list', 'name', 'visible'"
+   ]
+  },
+  "call": "a field that no row has",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "execute"
+   ],
+   "status": 200,
+   "text": [
+    "tool 'proximo_read' failed: fields: no key 'nope' in this record (Proxmox leaves out a key that is not set); it carries: 'a\\u202eb\\U000e0041c\\x1b[31md', 'list', 'name', 'visible'"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_read' failed: fields: no key 'nope' in this record (Proxmox leaves out a key that is not set); it carries: 'a\\u202eb\\U000e0041c\\x1b[31md', 'list', 'name', 'visible'",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "execute"
+   ],
+   "stderr": [
+    "refused: fields: no key 'nope' in this record (Proxmox leaves out a key that is not set); it carries: 'a\\u202eb\\U000e0041c\\x1b[31md', 'list', 'name', 'visible'"
+   ],
+   "stdout": ""
+  }
+ },
+ "a ledger filter with an old name": {
+  "a2a": {
+   "rows": [],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_ledger_entries' failed: `core.execute` is the old name of an action. The name is now `execute`."
+   ]
+  },
+  "call": "a ledger filter with an old name",
+  "mcp-http": {
+   "isError": true,
+   "rows": [],
+   "status": 200,
+   "text": [
+    "tool 'proximo_ledger_entries' failed: `core.execute` is the old name of an action. The name is now `execute`."
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_ledger_entries' failed: `core.execute` is the old name of an action. The name is now `execute`.",
+   "keys": [
+    "error"
+   ],
+   "rows": [],
+   "status": 502
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "proximo-shell: `core.execute` is the old name of an action. The name is now `execute`."
+   ],
+   "stdout": ""
+  }
+ },
+ "a number as text": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_find: limit must be a whole number, not a string"
+   ]
+  },
+  "call": "a number as text",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_find: limit must be a whole number, not a string"
+   ]
+  },
+  "rest": {
+   "error": "proximo_find: limit must be a whole number, not a string",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "usage: proximo-shell find <words> [--product pve|pbs|pmg|pdm] [--limit N]"
+   ],
+   "stdout": ""
+  }
+ },
+ "a number for text": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_find: query must be a string, not a number"
+   ]
+  },
+  "call": "a number for text",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_find: query must be a string, not a number"
+   ]
+  },
+  "rest": {
+   "error": "proximo_find: query must be a string, not a number",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "a path that Proxmox does not publish": {
+  "a2a": {
+   "rows": [
+    "refuse"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_read' failed: pve publishes no GET /nodes/pve1/no-such-thing. Nearest published GET paths: /nodes/{node}, /nodes/{node}/access-log, /nodes/{node}/access-log/stats, /nodes/{node}/aplinfo, /nodes/{node}/apt."
+   ]
+  },
+  "call": "a path that Proxmox does not publish",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "refuse"
+   ],
+   "status": 200,
+   "text": [
+    "tool 'proximo_read' failed: pve publishes no GET /nodes/pve1/no-such-thing. Nearest published GET paths: /nodes/{node}, /nodes/{node}/access-log, /nodes/{node}/access-log/stats, /nodes/{node}/aplinfo, /nodes/{node}/apt."
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_read' failed: pve publishes no GET /nodes/pve1/no-such-thing. Nearest published GET paths: /nodes/{node}, /nodes/{node}/access-log, /nodes/{node}/access-log/stats, /nodes/{node}/aplinfo, /nodes/{node}/apt.",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "refuse"
+   ],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "refuse"
+   ],
+   "stderr": [
+    "refused: pve publishes no GET /nodes/pve1/no-such-thing. Nearest published GET paths: /nodes/{node}, /nodes/{node}/access-log, /nodes/{node}/access-log/stats, /nodes/{node}/aplinfo, /nodes/{node}/apt."
+   ],
+   "stdout": ""
+  }
+ },
+ "a product that is not one": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_find: product must be one of: pve, pbs, pmg, pdm"
+   ]
+  },
+  "call": "a product that is not one",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_find: product must be one of: pve, pbs, pmg, pdm"
+   ]
+  },
+  "rest": {
+   "error": "proximo_find: product must be one of: pve, pbs, pmg, pdm",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "usage: proximo_find: product must be one of: pve, pbs, pmg, pdm"
+   ],
+   "stdout": ""
+  }
+ },
+ "a required argument is not there": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_read needs: path"
+   ]
+  },
+  "call": "a required argument is not there",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_read needs: path"
+   ]
+  },
+  "rest": {
+   "error": "proximo_read needs: path",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "usage: proximo-shell [-h] [--plan] [--confirm] [--fields FIELDS] [--wait WAIT]",
+    "                     [--since SINCE] [--diagnose] [--site SITE]",
+    "                     [--remote REMOTE]",
+    "                     method path [args ...]",
+    "proximo-shell: error: the following arguments are required: path"
+   ],
+   "stdout": ""
+  }
+ },
+ "a required argument is null": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_read needs: path"
+   ]
+  },
+  "call": "a required argument is null",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_read needs: path"
+   ]
+  },
+  "rest": {
+   "error": "proximo_read needs: path",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "an argument that the tool does not declare": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_read takes no argument named 'target'; it takes: remote, path, args, fields, since, wait, diagnose"
+   ]
+  },
+  "call": "an argument that the tool does not declare",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_read takes no argument named 'target'; it takes: remote, path, args, fields, since, wait, diagnose"
+   ]
+  },
+  "rest": {
+   "error": "proximo_read takes no argument named 'target'; it takes: remote, path, args, fields, since, wait, diagnose",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "a remote is not named": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_read needs: remote"
+   ]
+  },
+  "call": "a remote is not named",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_read needs: remote"
+   ]
+  },
+  "rest": {
+   "error": "proximo_read needs: remote",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "unconfigured: site lab has more than one remote: give `remote`"
+   ],
+   "stdout": ""
+  }
+ },
+ "a remote that is not one": {
+  "a2a": {
+   "rows": [],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_read' failed: unknown remote 'nope' at site lab"
+   ]
+  },
+  "call": "a remote that is not one",
+  "mcp-http": {
+   "isError": true,
+   "rows": [],
+   "status": 200,
+   "text": [
+    "tool 'proximo_read' failed: unknown remote 'nope' at site lab"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_read' failed: unknown remote 'nope' at site lab",
+   "keys": [
+    "error"
+   ],
+   "rows": [],
+   "status": 502
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "unconfigured: unknown remote 'nope' at site lab"
+   ],
+   "stdout": ""
+  }
+ },
+ "call, a path with no slash": {
+  "a2a": {
+   "rows": [],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_call' failed: malformed path 'nodes/pve1/qemu/101/config': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)"
+   ]
+  },
+  "call": "call, a path with no slash",
+  "mcp-http": {
+   "isError": true,
+   "rows": [],
+   "status": 200,
+   "text": [
+    "tool 'proximo_call' failed: malformed path 'nodes/pve1/qemu/101/config': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_call' failed: malformed path 'nodes/pve1/qemu/101/config': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)",
+   "keys": [
+    "error"
+   ],
+   "rows": [],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "reach_grant"
+   ],
+   "stderr": [
+    "refused: malformed path 'nodes/pve1/qemu/101/config': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)"
+   ],
+   "stdout": ""
+  }
+ },
+ "call, confirm": {
+  "a2a": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "intent",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "undo",
+    "untrusted"
+   ],
+   "rows": [
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "call, confirm",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "intent",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "undo",
+    "untrusted"
+   ],
+   "rows": [
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "intent",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "undo",
+    "untrusted"
+   ],
+   "rows": [
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [
+    "reach_grant",
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "access",
+     "data",
+     "derived",
+     "intent",
+     "method",
+     "path",
+     "product",
+     "published_path",
+     "undo",
+     "untrusted"
+    ]
+   }
+  }
+ },
+ "call, confirm and a wait of 0": {
+  "a2a": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "intent",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "undo",
+    "untrusted"
+   ],
+   "rows": [
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "call, confirm and a wait of 0",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "intent",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "undo",
+    "untrusted"
+   ],
+   "rows": [
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "intent",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "undo",
+    "untrusted"
+   ],
+   "rows": [
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [
+    "reach_grant",
+    "undo_point",
+    "execute",
+    "execute"
+   ],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "access",
+     "data",
+     "derived",
+     "intent",
+     "method",
+     "path",
+     "product",
+     "published_path",
+     "undo",
+     "untrusted"
+    ]
+   }
+  }
+ },
+ "call, confirm is false": {
+  "a2a": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "status",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "call, confirm is false",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "status",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "status",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200
+  }
+ },
+ "call, no confirm": {
+  "a2a": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "status",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "call, no confirm",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "status",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "status",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [
+    "execute"
+   ],
+   "stderr": [
+    "proximo-shell: planned, not run: a mutation runs with --confirm (--plan prints the plan and exits 0)"
+   ],
+   "stdout": {
+    "keys": [
+     "access",
+     "allowed",
+     "arguments",
+     "change",
+     "change_untrusted",
+     "channel",
+     "consent",
+     "consent_id",
+     "current",
+     "description",
+     "method",
+     "needs",
+     "next",
+     "noop",
+     "parameters_more",
+     "permissions",
+     "product",
+     "published",
+     "published_parameters",
+     "published_path",
+     "reason",
+     "untrusted"
+    ]
+   }
+  }
+ },
+ "call, words for the path": {
+  "a2a": {
+   "rows": [],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_call' failed: malformed path 'storage content': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)"
+   ]
+  },
+  "call": "call, words for the path",
+  "mcp-http": {
+   "isError": true,
+   "rows": [],
+   "status": 200,
+   "text": [
+    "tool 'proximo_call' failed: malformed path 'storage content': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_call' failed: malformed path 'storage content': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)",
+   "keys": [
+    "error"
+   ],
+   "rows": [],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "reach_grant"
+   ],
+   "stderr": [
+    "refused: malformed path 'storage content': an absolute API path, no query string, no empty, '.' or '..' segments and no whitespace; inside a value a '/' is %2F, a control character is refused however it is spelled, and a '%' must not survive one decode (query parameters go in `args`)"
+   ],
+   "stdout": ""
+  }
+ },
+ "confirm is the number 1": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_call: confirm must be true or false, not a number"
+   ]
+  },
+  "call": "confirm is the number 1",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_call: confirm must be true or false, not a number"
+   ]
+  },
+  "rest": {
+   "error": "proximo_call: confirm must be true or false, not a number",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "confirm is the text true": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_call: confirm must be true or false, not a string"
+   ]
+  },
+  "call": "confirm is the text true",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_call: confirm must be true or false, not a string"
+   ]
+  },
+  "rest": {
+   "error": "proximo_call: confirm must be true or false, not a string",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "confirm is the text yes": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_call: confirm must be true or false, not a string"
+   ]
+  },
+  "call": "confirm is the text yes",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_call: confirm must be true or false, not a string"
+   ]
+  },
+  "rest": {
+   "error": "proximo_call: confirm must be true or false, not a string",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "find": {
+  "a2a": {
+   "keys": [
+    "matches",
+    "note",
+    "products",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "find",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "matches",
+    "note",
+    "products",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "matches",
+    "note",
+    "products",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "matches",
+     "note",
+     "products",
+     "total",
+     "truncated"
+    ]
+   }
+  }
+ },
+ "find, a limit": {
+  "a2a": {
+   "keys": [
+    "matches",
+    "note",
+    "products",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "find, a limit",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "matches",
+    "note",
+    "products",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "matches",
+    "note",
+    "products",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "matches",
+     "note",
+     "products",
+     "total",
+     "truncated"
+    ]
+   }
+  }
+ },
+ "ledger entries": {
+  "a2a": {
+   "keys": [
+    "entries",
+    "matched",
+    "note",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "ledger entries",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "entries",
+    "matched",
+    "note",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "entries",
+    "matched",
+    "note",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "entries",
+     "matched",
+     "note",
+     "total",
+     "truncated"
+    ]
+   }
+  }
+ },
+ "ledger verify": {
+  "a2a": {
+   "keys": [
+    "broken_at",
+    "entries",
+    "head",
+    "keyed",
+    "ok",
+    "pinned",
+    "reason",
+    "tail_verified"
+   ],
+   "rows": [],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "ledger verify",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "broken_at",
+    "entries",
+    "head",
+    "keyed",
+    "ok",
+    "pinned",
+    "reason",
+    "tail_verified"
+   ],
+   "rows": [],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "broken_at",
+    "entries",
+    "head",
+    "keyed",
+    "ok",
+    "pinned",
+    "reason",
+    "tail_verified"
+   ],
+   "rows": [],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "broken_at",
+     "entries",
+     "head",
+     "keyed",
+     "ok",
+     "pinned",
+     "reason",
+     "tail_verified"
+    ]
+   }
+  }
+ },
+ "no tool has that name": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "unknown tool 'pve_list_guests'; the tools are: proximo_find, proximo_plan, proximo_read, proximo_call, proximo_ledger_entries, proximo_ledger_verify"
+   ]
+  },
+  "call": "no tool has that name",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "unknown tool 'pve_list_guests'; the tools are: proximo_find, proximo_plan, proximo_read, proximo_call, proximo_ledger_entries, proximo_ledger_verify"
+   ]
+  },
+  "rest": {
+   "error": "unknown tool 'pve_list_guests'; the tools are: proximo_find, proximo_plan, proximo_read, proximo_call, proximo_ledger_entries, proximo_ledger_verify",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 404
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "usage: proximo-shell [-h] [--plan] [--confirm] [--fields FIELDS] [--wait WAIT]",
+    "                     [--since SINCE] [--diagnose] [--site SITE]",
+    "                     [--remote REMOTE]",
+    "                     method path [args ...]",
+    "proximo-shell: error: the following arguments are required: path"
+   ],
+   "stdout": ""
+  }
+ },
+ "plan": {
+  "a2a": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "plan",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "change_untrusted",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [
+    "execute"
+   ],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "access",
+     "allowed",
+     "arguments",
+     "change",
+     "change_untrusted",
+     "channel",
+     "consent",
+     "consent_id",
+     "current",
+     "description",
+     "method",
+     "needs",
+     "next",
+     "noop",
+     "parameters_more",
+     "permissions",
+     "product",
+     "published",
+     "published_parameters",
+     "published_path",
+     "reason",
+     "untrusted"
+    ]
+   }
+  }
+ },
+ "plan, words for the path": {
+  "a2a": {
+   "keys": [
+    "matches",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "plan, words for the path",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "matches",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "matches",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "matches",
+     "total",
+     "truncated"
+    ]
+   }
+  }
+ },
+ "plan, words that match one path": {
+  "a2a": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "plan, words that match one path",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "allowed",
+    "arguments",
+    "change",
+    "channel",
+    "consent",
+    "consent_id",
+    "current",
+    "description",
+    "method",
+    "needs",
+    "next",
+    "noop",
+    "parameters_more",
+    "permissions",
+    "product",
+    "published",
+    "published_parameters",
+    "published_path",
+    "reason",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200
+  },
+  "shell": {
+   "exit": 3,
+   "rows": [
+    "execute"
+   ],
+   "stderr": [
+    "proximo-shell: planned, not run: a mutation runs with --confirm and its /path, which the plan gives as `path` (--plan prints the plan and exits 0)"
+   ],
+   "stdout": {
+    "keys": [
+     "access",
+     "allowed",
+     "arguments",
+     "change",
+     "channel",
+     "consent",
+     "consent_id",
+     "current",
+     "description",
+     "method",
+     "needs",
+     "next",
+     "noop",
+     "parameters_more",
+     "permissions",
+     "product",
+     "published",
+     "published_parameters",
+     "published_path",
+     "reason",
+     "untrusted"
+    ]
+   }
+  }
+ },
+ "read": {
+  "a2a": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "read",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [
+    "execute"
+   ],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "access",
+     "data",
+     "derived",
+     "method",
+     "path",
+     "product",
+     "published_path",
+     "untrusted"
+    ]
+   }
+  }
+ },
+ "read, a wait": {
+  "a2a": {
+   "rows": [
+    "refuse"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_read' failed: wait= is for a task-status path (/nodes/{node}/tasks/{upid}/status); /nodes/pve1/status is not one"
+   ]
+  },
+  "call": "read, a wait",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "refuse"
+   ],
+   "status": 200,
+   "text": [
+    "tool 'proximo_read' failed: wait= is for a task-status path (/nodes/{node}/tasks/{upid}/status); /nodes/pve1/status is not one"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_read' failed: wait= is for a task-status path (/nodes/{node}/tasks/{upid}/status); /nodes/pve1/status is not one",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "refuse"
+   ],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "refuse"
+   ],
+   "stderr": [
+    "refused: wait= is for a task-status path (/nodes/{node}/tasks/{upid}/status); /nodes/pve1/status is not one"
+   ],
+   "stdout": ""
+  }
+ },
+ "read, an optional argument is null": {
+  "a2a": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "read, an optional argument is null",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "data",
+    "derived",
+    "method",
+    "path",
+    "product",
+    "published_path",
+    "untrusted"
+   ],
+   "rows": [
+    "execute"
+   ],
+   "status": 200
+  }
+ },
+ "read, diagnose": {
+  "a2a": {
+   "keys": [
+    "access",
+    "battery",
+    "derived",
+    "flags",
+    "incomplete",
+    "method",
+    "note",
+    "path",
+    "product",
+    "published_path",
+    "shell",
+    "subject"
+   ],
+   "rows": [
+    "execute",
+    "execute",
+    "execute",
+    "diagnose"
+   ],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "read, diagnose",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "access",
+    "battery",
+    "derived",
+    "flags",
+    "incomplete",
+    "method",
+    "note",
+    "path",
+    "product",
+    "published_path",
+    "shell",
+    "subject"
+   ],
+   "rows": [
+    "execute",
+    "execute",
+    "execute",
+    "diagnose"
+   ],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "access",
+    "battery",
+    "derived",
+    "flags",
+    "incomplete",
+    "method",
+    "note",
+    "path",
+    "product",
+    "published_path",
+    "shell",
+    "subject"
+   ],
+   "rows": [
+    "execute",
+    "execute",
+    "execute",
+    "diagnose"
+   ],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [
+    "execute",
+    "execute",
+    "execute",
+    "diagnose"
+   ],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "access",
+     "battery",
+     "derived",
+     "flags",
+     "incomplete",
+     "method",
+     "note",
+     "path",
+     "product",
+     "published_path",
+     "shell",
+     "subject"
+    ]
+   }
+  }
+ },
+ "read, since": {
+  "a2a": {
+   "rows": [
+    "refuse"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_read' failed: nothing is kept for pve GET /nodes/pve1/status yet: read it once (a cron job on the shell door keeps it current) and ask again"
+   ]
+  },
+  "call": "read, since",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "refuse"
+   ],
+   "status": 200,
+   "text": [
+    "tool 'proximo_read' failed: nothing is kept for pve GET /nodes/pve1/status yet: read it once (a cron job on the shell door keeps it current) and ask again"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_read' failed: nothing is kept for pve GET /nodes/pve1/status yet: read it once (a cron job on the shell door keeps it current) and ask again",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "refuse"
+   ],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "refuse"
+   ],
+   "stderr": [
+    "refused: nothing is kept for pve GET /nodes/pve1/status yet: read it once (a cron job on the shell door keeps it current) and ask again"
+   ],
+   "stdout": ""
+  }
+ },
+ "read, words for the path": {
+  "a2a": {
+   "keys": [
+    "matches",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "state": "TASK_STATE_COMPLETED"
+  },
+  "call": "read, words for the path",
+  "mcp-http": {
+   "isError": false,
+   "keys": [
+    "matches",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200,
+   "text is the answer": true
+  },
+  "rest": {
+   "keys": [
+    "matches",
+    "total",
+    "truncated"
+   ],
+   "rows": [],
+   "status": 200
+  },
+  "shell": {
+   "exit": 0,
+   "rows": [],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "matches",
+     "total",
+     "truncated"
+    ]
+   }
+  }
+ },
+ "shell: --plan and --confirm": {
+  "call": "shell: --plan and --confirm",
+  "shell": {
+   "exit": 0,
+   "rows": [
+    "execute"
+   ],
+   "stderr": [],
+   "stdout": {
+    "keys": [
+     "access",
+     "allowed",
+     "arguments",
+     "change",
+     "change_untrusted",
+     "channel",
+     "consent",
+     "consent_id",
+     "current",
+     "description",
+     "method",
+     "needs",
+     "next",
+     "noop",
+     "parameters_more",
+     "permissions",
+     "product",
+     "published",
+     "published_parameters",
+     "published_path",
+     "reason",
+     "untrusted"
+    ]
+   }
+  }
+ },
+ "shell: a confirmed call with --fields": {
+  "call": "shell: a confirmed call with --fields",
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "usage: --fields is for a read or a plan: a confirmed call gives its whole answer"
+   ],
+   "stdout": ""
+  }
+ },
+ "shell: a confirmed call with --since": {
+  "call": "shell: a confirmed call with --since",
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "reach_grant"
+   ],
+   "stderr": [
+    "refused: PUT /nodes/{node}/qemu/{vmid}/config mutates; since= is a question about what a read saw"
+   ],
+   "stdout": ""
+  }
+ },
+ "shell: a parameter two times": {
+  "call": "shell: a parameter two times",
+  "shell": {
+   "exit": 3,
+   "rows": [
+    "reach_grant"
+   ],
+   "stderr": [
+    "usage: 'memory' is given more than once, and PUT /nodes/{node}/qemu/{vmid}/config takes it once: only a parameter the vendor publishes as an array repeats"
+   ],
+   "stdout": ""
+  }
+ },
+ "shell: diagnose with a parameter": {
+  "call": "shell: diagnose with a parameter",
+  "shell": {
+   "exit": 3,
+   "rows": [],
+   "stderr": [
+    "usage: diagnose takes the path alone: no k=v, --plan, --fields, --since or --wait"
+   ],
+   "stdout": ""
+  }
+ },
+ "text for an object": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_plan: args must be an object, not a string"
+   ]
+  },
+  "call": "text for an object",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_plan: args must be an object, not a string"
+   ]
+  },
+  "rest": {
+   "error": "proximo_plan: args must be an object, not a string",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "the arguments are a list": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_find: the arguments must be a JSON object"
+   ]
+  },
+  "call": "the arguments are a list",
+  "mcp-http": {
+   "message": "Invalid request parameters",
+   "rows": [],
+   "rpc error": -32602,
+   "status": 200
+  },
+  "rest": {
+   "error": "proximo_find: the arguments must be a JSON object",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "the name of the tool is a list": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "the tool name must be a string"
+   ]
+  },
+  "call": "the name of the tool is a list",
+  "mcp-http": {
+   "message": "Invalid request parameters",
+   "rows": [],
+   "rpc error": -32602,
+   "status": 200
+  },
+  "rest": {
+   "not sent": "the name of the tool is the path of the request",
+   "rows": []
+  }
+ },
+ "true for a number": {
+  "a2a": {
+   "rows": [
+    "call_rejected"
+   ],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "proximo_find: limit must be a whole number, not a boolean"
+   ]
+  },
+  "call": "true for a number",
+  "mcp-http": {
+   "isError": true,
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 200,
+   "text": [
+    "proximo_find: limit must be a whole number, not a boolean"
+   ]
+  },
+  "rest": {
+   "error": "proximo_find: limit must be a whole number, not a boolean",
+   "keys": [
+    "error"
+   ],
+   "rows": [
+    "call_rejected"
+   ],
+   "status": 400
+  }
+ },
+ "undo with arguments": {
+  "a2a": {
+   "rows": [],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_call' failed: undo takes no arguments: the capture is the argument; drop args"
+   ]
+  },
+  "call": "undo with arguments",
+  "mcp-http": {
+   "isError": true,
+   "rows": [],
+   "status": 200,
+   "text": [
+    "tool 'proximo_call' failed: undo takes no arguments: the capture is the argument; drop args"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_call' failed: undo takes no arguments: the capture is the argument; drop args",
+   "keys": [
+    "error"
+   ],
+   "rows": [],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [],
+   "stderr": [
+    "refused: undo takes no arguments: the capture is the argument; drop k=v"
+   ],
+   "stdout": ""
+  }
+ },
+ "undo with confirm, no capture has that id": {
+  "a2a": {
+   "rows": [],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_call' failed: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched"
+   ]
+  },
+  "call": "undo with confirm, no capture has that id",
+  "mcp-http": {
+   "isError": true,
+   "rows": [],
+   "status": 200,
+   "text": [
+    "tool 'proximo_call' failed: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_call' failed: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched",
+   "keys": [
+    "error"
+   ],
+   "rows": [],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [
+    "reach_grant"
+   ],
+   "stderr": [
+    "refused: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched"
+   ],
+   "stdout": ""
+  }
+ },
+ "undo, no capture has that id": {
+  "a2a": {
+   "rows": [],
+   "state": "TASK_STATE_FAILED",
+   "text": [
+    "tool 'proximo_call' failed: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched"
+   ]
+  },
+  "call": "undo, no capture has that id",
+  "mcp-http": {
+   "isError": true,
+   "rows": [],
+   "status": 200,
+   "text": [
+    "tool 'proximo_call' failed: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched"
+   ]
+  },
+  "rest": {
+   "error": "tool 'proximo_call' failed: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched",
+   "keys": [
+    "error"
+   ],
+   "rows": [],
+   "status": 502
+  },
+  "shell": {
+   "exit": 2,
+   "rows": [],
+   "stderr": [
+    "refused: no capture <id>: not in the live log at <ledger>; sealed archives beside it are not searched"
+   ],
+   "stdout": ""
+  }
+ }
+}

@@ -1,13 +1,12 @@
 #!/bin/sh
-# The venv is self-contained under /opt/venvs/proximo and no other package
-# ever writes there -- but dh_virtualenv's own postinst/prerm autoscripts
-# (installed by dh_virtualenv itself, see debian/rules) don't remove the
-# venv tree. Worse: this package deliberately ships without .pyc caches
-# (dh_virtualenv strips them at build time to stop the build-time absolute
-# path leaking via co_filename -- see debian/rules); Python recompiles
-# them lazily the first time the server actually runs, writing fresh
-# __pycache__ dirs that dpkg never tracked. Without this, `dpkg -r`/`apt
-# remove` warns "directory not empty" and leaves the whole tree behind.
+# The venv is whole under /opt/venvs/proximo, and no other package writes
+# there. The postinst and prerm scripts of dh_virtualenv (see debian/rules)
+# do not remove the venv tree. This package also ships no .pyc file:
+# dh_virtualenv removes them at build time, so that no absolute path of the
+# build goes out in co_filename (see debian/rules). Python compiles them
+# again when the server first runs, and writes __pycache__ folders that
+# dpkg does not know. Without this script, `dpkg -r` or `apt remove` warns
+# "directory not empty" and leaves the whole tree.
 set -e
 
 case "$1" in

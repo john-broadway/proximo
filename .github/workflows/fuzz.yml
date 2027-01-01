@@ -1,0 +1,58 @@
+name: Fuzz
+
+# Coverage-guided fuzzing (Atheris, libFuzzer underneath) of the four parsers that read bytes nobody at the keyboard
+# wrote: the vendor's answer (wire), the path gate (path_check), the output scrubber (secret_file) and the ledger reader.
+# The harnesses and their oracles are in fuzz/. The seeds in fuzz/corpus/ are synthetic and also replay inside the
+# normal suite (tests/repository/test_every_fuzz_seed_passes_its_oracle.py) with no Atheris, so a crash once found stays fixed.
+#
+# A pull request gets a short run (60 s a target); the weekly run is longer (15 min a target). A crash fails the job
+# and its reproducer is uploaded; minimize it, add it to fuzz/corpus/<target>/ and fix the code.
+on:
+  pull_request:
+  schedule:
+    - cron: "19 7 * * 3"   # weekly, Wednesday 07:19 UTC (clear of the other scheduled jobs)
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds to fuzz each target"
+        default: "300"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wire_answer, path_gate, redact, ledger_verify]
+    env:
+      SECONDS_TO_FUZZ: ${{ github.event_name == 'schedule' && '900' || github.event_name == 'workflow_dispatch' && inputs.seconds || '60' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: "Install, hash-pinned: the runtime closure, then atheris"
+        run: python -m pip install --require-hashes -r requirements/runtime.txt -r requirements/fuzz.txt
+      - name: Fuzz ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+          PYTHONPATH: src
+        run: |
+          mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/crash"
+          # libFuzzer writes what it finds into the FIRST directory, so the committed seeds are left as they are.
+          python "fuzz/fuzz_${TARGET}.py" "$RUNNER_TEMP/work" "fuzz/corpus/${TARGET}" \
+            -max_total_time="$SECONDS_TO_FUZZ" -max_len=32768 -timeout=20 -rss_limit_mb=2048 \
+            -artifact_prefix="$RUNNER_TEMP/crash/"
+      - name: Keep the reproducer
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-${{ matrix.target }}
+          path: ${{ runner.temp }}/crash/
+          if-no-files-found: ignore

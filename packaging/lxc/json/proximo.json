@@ -8,7 +8,7 @@
   "type": "ct",
   "updateable": true,
   "privileged": false,
-  "interface_port": 41243,
+  "interface_port": null,
   "documentation": "https://github.com/john-broadway/proximo/blob/main/docs/SETUP.md",
   "website": "https://john-broadway.github.io/proximo/",
   "repository": "https://github.com/john-broadway/proximo",
@@ -19,12 +19,12 @@
     "pve"
   ],
   "logo": "https://raw.githubusercontent.com/john-broadway/proximo/main/docs/brand/proximo-avatar-256.png",
-  "description": "Proximo is the governed client for Proxmox. One governed control plane for all four Proxmox products (PVE, PBS, PMG, PDM), served as MCP over Streamable HTTP to Claude Code, Claude Desktop, Cursor and any MCP client on your network. Every action crosses the same trust spine: plan, consent, prove, undo, diagnose, contain.",
+  "description": "Proximo is the governed client for Proxmox. One governed control plane for all four Proxmox products (PVE, PBS, PMG, PDM), in a container on your Proxmox host: the shell door, and the network doors you choose (MCP over Streamable HTTP for Claude Code, Claude Desktop, Cursor and any MCP client on your network, REST, A2A). Every action crosses the same trust spine: plan, consent, prove, undo, diagnose, contain.",
   "install_methods": [
     {
       "type": "default",
       "script": "ct/proximo.sh",
-      "config_path": "/etc/proximo/proximo.env",
+      "config_path": "/etc/proximo/sites.toml",
       "resources": {
         "cpu": 2,
         "ram": 1024,
@@ -40,15 +40,15 @@
   },
   "notes": [
     {
-      "text": "The service starts with no Proxmox connection and answers tools/list. To manage your hosts, fill in PROXIMO_API_BASE_URL and PROXIMO_TOKEN_PATH in /etc/proximo/proximo.env (an API token file owned by the proximo user, mode 600; start with a read-only token), then: systemctl restart proximo-mcp-http.",
+      "text": "The install points Proximo at this host and makes its read-only token (PVEAuditor on /), named for the container: ct<ctid>-read. The secret goes into the container, and the host keeps no copy. Check it from the host: pveum user token permissions proximo@pve ct<ctid>-read. Then: pct exec <ctid> -- proximo-shell doctor.",
       "type": "info"
     },
     {
-      "text": "The MCP endpoint is http://<IP>:41243/mcp and every request needs the bearer in /etc/proximo/mcp-bearer.token. Claude Code: claude mcp add --scope user --transport http proximo http://<IP>:41243/mcp --header \"Authorization: Bearer <token>\".",
+      "text": "Default Settings installs the shell door only. Advanced Settings asks which products and which network doors (mcp-http, rest, a2a) to install. With the MCP door, the endpoint is http://<IP>:41243/mcp and every request needs the bearer in /etc/proximo/mcp-http-bearer.token. Claude Code: claude mcp add --scope user --transport http proximo http://<IP>:41243/mcp --header \"Authorization: Bearer <token>\".",
       "type": "info"
     },
     {
-      "text": "Reach it over your LAN or a VPN. Before exposing it further, put a TLS reverse proxy in front and add that hostname to PROXIMO_MCP_HTTP_ALLOWED_HOSTS.",
+      "text": "Reach it over your LAN or a VPN. Before exposing it further, put a TLS reverse proxy in front and add that hostname to the door's ALLOWED_HOSTS line in /etc/proximo/proximo.env.",
       "type": "warning"
     }
   ]

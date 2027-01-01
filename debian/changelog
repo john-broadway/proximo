@@ -1,3 +1,16 @@
+proximo (0.60.0-1) trixie; urgency=medium
+
+  * Track upstream 0.60.0 (breaking: each remote is a table of the
+    sites file that PROXIMO_SITES names; a setting with an old name is
+    refused with its new name; each door has its own command; the ledger
+    tools and the fields of an answer have new names).
+  * The command of the MCP door on stdio is proximo-mcp-stdio, and the
+    verbs of an operator are on proximo-shell. The command proximo is
+    the short name of proximo-shell, and it starts no MCP door. The man
+    page is proximo-mcp-stdio(1).
+
+ -- John Broadway <271895126+john-broadway@users.noreply.github.com>  Wed, 23 Dec 2026 11:15:00 +0000
+
 proximo (0.59.0-1) UNRELEASED; urgency=medium
 
   * Track upstream 0.59.0 (breaking: mcp 2.x only; Python 3.13 floor; a value

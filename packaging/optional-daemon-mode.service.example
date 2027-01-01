@@ -4,7 +4,8 @@
 # the sovereign, minimal-footprint choice: no always-on process, no held-open port.
 #
 # This unit is only for the minority who deliberately want an always-on, network-
-# reachable Proximo (which requires running it with a network transport). Copy to
+# reachable Proximo. It starts one network door: proximo-mcp-http, proximo-rest or
+# proximo-a2a. Each needs its extra installed and its bearer token file. Copy to
 # /etc/systemd/system/proximo.service and enable it yourself if that's your setup.
 
 [Unit]
@@ -16,7 +17,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/etc/proximo/proximo.env
-ExecStart=/usr/bin/proximo
+ExecStart=/usr/bin/proximo-mcp-http
 Restart=on-failure
 RestartSec=5
 

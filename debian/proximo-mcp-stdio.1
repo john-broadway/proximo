@@ -1,0 +1,213 @@
+.TH PROXIMO-MCP-STDIO 1 "December 2026" "proximo 0.60.0" "User Commands"
+.SH NAME
+proximo-mcp-stdio, proximo-mcp-http, proximo-rest, proximo-a2a, proximo-shell, proximo \- the doors of Proximo, the governed client for the Proxmox products
+.SH SYNOPSIS
+.B proximo-mcp-stdio
+.br
+.B proximo-mcp-stdio \-\-help
+.br
+.B proximo-shell
+.BR mint | doctor | arm | disarm | instructions | runbook | ledger | find | learn | where | uses | consent
+.RI [ ARGS ]
+.br
+.B proximo-shell
+.RI [ \-\-plan | \-\-confirm ]
+.RI [ \-\-wait
+.IR SECONDS ]
+.I METHOD PATH
+.RI [ KEY=VALUE ...]
+.br
+.B proximo-shell \-\-version
+.SH DESCRIPTION
+.B proximo-mcp-stdio
+is a Model Context Protocol (MCP) server for Proxmox VE, Proxmox Backup
+Server, Proxmox Mail Gateway and Proxmox Datacenter Manager. It serves six
+tools (\fBproximo_find\fR, \fBproximo_plan\fR, \fBproximo_read\fR,
+\fBproximo_call\fR, \fBproximo_ledger_entries\fR, \fBproximo_ledger_verify\fR) over every
+API path those products publish, using the vendor's own API token. An
+in-container command edge (\fBssh\fR to the host, then \fBpct exec\fR) and
+an in-guest QEMU guest-agent edge are off by default.
+.PP
+.B proximo-mcp-stdio
+speaks MCP over standard input/output. It is meant to be launched on
+demand by an MCP client, not started as a daemon or run interactively.
+With no arguments it starts the stdio server and blocks until the client
+closes the stream. It has no verbs. Each door has one command, and the
+command has the name of the door: \fBproximo-shell\fR is the shell door to
+the same engine, with \fBproximo\fR as its short name, and \fBproximo-mcp-http\fR, \fBproximo-rest\fR and
+\fBproximo-a2a\fR are the network doors.
+.PP
+Every call passes one seam, the same for every door:
+.RS
+.IP \(bu 2
+.B PLAN
+: a mutation without confirmation returns its verdict and the target as
+it stands, and changes nothing. A mutation runs only when the operator is
+armed and the path is not held.
+.IP \(bu 2
+.B CONSENT
+: off until \fBPROXIMO_CONSENT_DIR\fR is set; then a mutation needs a
+per-plan consent id.
+.IP \(bu 2
+.B PROVE
+: a hash-chained, HMAC-keyed ledger records every call. It is keyed
+always; \fBproximo_ledger_verify\fR walks the chain.
+.IP \(bu 2
+.B UNDO
+: on by default (\fBPROXIMO_UNDO\fR); a mutation with a published read at
+the same path captures the record first, so the vendor's own write can
+put it back.
+.IP \(bu 2
+.B DIAGNOSE
+: read-only batteries of the vendor's own reads.
+.IP \(bu 2
+.B CONTAIN
+: a trip file (\fBPROXIMO_CONTAIN_TRIP_PATH\fR), a rate cap
+(\fBPROXIMO_RATE_MAX\fR), a forbid list (\fBPROXIMO_FORBID\fR) and taint
+tracking on content a guest or a stranger wrote.
+.RE
+.PP
+SCOPE and LEASE belong to the Proxmox token itself: its ACL and its
+\fBexpire\fR. \fBproximo-shell mint\fR prints the vendor's commands to make that
+token. A set \fBPROXIMO_SCOPE_PATH\fR, or a \fBPROXIMO_ARM_TTL\fR above 0,
+stops every door at start and names what to set instead.
+.SH THE OPERATOR'S VERBS
+The verbs are verbs of the shell door, \fBproximo-shell\fR \fIverb\fR.
+.TP
+.B proximo-shell doctor
+Read-only: the gate diagnoses itself. It reads the record, each configured
+remote (the vendor's own \fBGET /version\fR and \fBGET
+/access/permissions\fR, run and receipted like any read), the ledger's
+chain, and which of the six pillars stand, with the one line that would
+raise an empty one. Prints one JSON report. It reports
+that a switch is set, never where it points.
+.TP
+.B proximo-shell mint \fIPRODUCT\fR
+Prints the vendor's commands to make the write token, bounded by its own
+ACL and expiry. Runs nothing.
+.TP
+.B proximo-shell arm\fR | \fBdisarm
+Grant or withdraw write authority for this operator.
+.TP
+.B proximo-shell consent show \fIID\fR
+Print what a refused mutation proposed, each argument whole, for the operator
+who approves it.
+.TP
+.B proximo-shell learn
+The one deliberate pass that fills the estate memory: each list and each
+guest config, read through the engine and receipted.
+.TP
+.B proximo-shell where \fIID-OR-NAME\fR
+From the memory: the kind, the node, the status and the path of a guest, a
+node, a storage, a pool, a bridge or a backup.
+.TP
+.B proximo-shell uses \fISTORAGE-OR-BRIDGE\fR
+From the memory: the guests with a disk or a NIC on it.
+.TP
+.B proximo-shell find \fIWORDS\fR
+The published paths that match the words: the tool \fBproximo_find\fR.
+.TP
+.B proximo-shell instructions
+The operator's instructions, as a door serves them.
+.TP
+.B proximo-shell runbook list\fR | \fBshow \fINAME\fR
+The operator's runbooks, or one of them, as a door serves it.
+.TP
+.B proximo-shell ledger verify\fR | \fBentries
+Walk the ledger's chain (exit 2 when it does not hold), or print the newest
+rows.
+.SH ENVIRONMENT
+Proximo reads its remotes from one file, the sites file. A remote
+is one Proxmox product that runs at one URL, and each remote is one table
+of the file, \fI[sites.<site>.<remote>]\fR. Each other setting is an
+environment variable (see \fBFILES\fR below for the optional \fIproximo.env\fR
+loader). This section lists only the variables needed to start. It is not a
+full reference; see \fBFILES\fR for where the complete list is.
+.PP
+Required:
+.TP
+.B PROXIMO_SITES
+Path of the sites file. A table gives \fIproduct\fR (pve, pbs, pmg or pdm),
+\fIbase_url\fR, e.g. \fIhttps://pve.example.lan:8006/api2/json\fR, and
+\fItoken_path\fR: the path of a file that contains exactly
+\fIUSER@REALM!TOKENID=SECRET\fR. The token file is read at call time, not
+held in memory at rest; the token itself is never a value in the sites file.
+A door does not start with no sites file.
+.PP
+Notable safety toggles, both off by default:
+.TP
+.B PROXIMO_ENABLE_EXEC
+Turns on the in-container exec edge (\fBssh\fR \(-> \fBpct exec\fR), gated
+by the fail-closed \fBPROXIMO_CT_ALLOWLIST\fR.
+.TP
+.B PROXIMO_ENABLE_AGENT
+Turns on the in-guest QEMU guest-agent edge, gated by the fail-closed
+\fBPROXIMO_AGENT_ALLOWLIST\fR.
+.PP
+The complete \fBPROXIMO_*\fR reference, with every variable and the opt-in
+trust-spine extensions, is documented in \fI/usr/share/doc/proximo/proximo.env.example\fR
+and in the upstream README (see \fBSEE ALSO\fR).
+.SH FILES
+.TP
+.I ~/.config/proximo/proximo.env
+Optional. Sourced once at process start; fills only \fBPROXIMO_*\fR names
+that are not already set in the real environment (real/inline environment
+always wins). Override the path with \fBPROXIMO_ENV_FILE\fR. This exists
+so an MCP client's inline \fIenv\fR block and a file-based configuration
+behave the same way.
+.TP
+.I /usr/share/doc/proximo/proximo.env.example
+The complete, annotated \fBPROXIMO_*\fR environment variable reference,
+shipped with this package.
+.TP
+.I /opt/venvs/proximo/
+The self-contained Python virtual environment bundling proximo and its
+runtime dependencies (\fImcp\fR, \fIhttpx\fR). Each command in \fI/usr/bin\fR is a
+symlink into it. Not meant to be activated or modified directly.
+.SH EXIT STATUS
+.TP
+.B 0
+Normal exit: the MCP client closed the stdio stream, \fB\-\-help\fR, or
+\fBdoctor\fR ran (its report says whether it is complete).
+.TP
+.B 1
+\fBproximo-mcp-stdio\fR: the MCP client stopped reading before the server
+ended.
+.TP
+.B 3
+Refused at start: an unknown argument, a retired switch still set
+(\fBPROXIMO_SURFACES\fR, \fBPROXIMO_SCOPE_PATH\fR, \fBPROXIMO_ARM_TTL\fR),
+or a configuration the server cannot build from. For \fBdoctor\fR, nothing
+is configured. A short message goes to standard error.
+.TP
+.B 4
+\fBdoctor\fR: a configured remote is unreachable, or the ledger's chain
+cannot be judged. \fBproximo-mcp-stdio\fR: its output filter failed.
+.PP
+A call on the shell door (\fBproximo-shell\fR \fIMETHOD PATH\fR) exits:
+.TP
+.B 0
+The call ran and ended in success. A read is 0 whatever it found; only a
+read of a task status with \fB\-\-wait\fR \fIseconds\fR exits 5 or 6 for that task.
+.TP
+.B 2
+The spine refused the call. A verb that refuses exits 2 too
+(\fBledger verify\fR: a broken chain).
+.TP
+.B 3
+The caller's fault: a wrong argument, or a mutation with no \fB\-\-confirm\fR
+(it prints its plan).
+.TP
+.B 4
+The vendor answered with an error, or the wire failed.
+.TP
+.B 5
+The call ran and failed.
+.TP
+.B 6
+The call is not known to have finished.
+.SH SEE ALSO
+Full documentation, the complete environment variable reference, and the
+trust-spine design: \fIhttps://github.com/john-broadway/proximo\fR
+.PP
+.I /usr/share/doc/proximo/README.Debian

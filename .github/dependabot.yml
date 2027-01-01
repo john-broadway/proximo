@@ -3,8 +3,8 @@
 # deserves its own reviewed PR).
 #
 # NOTE — no `pip` ecosystem here, on purpose. proximo is uv-managed: requirements/*.txt are
-# hash-pinned `uv export` artifacts, and Dependabot (which has no `uv` ecosystem) can only edit
-# them package-by-package — it cannot run `uv` to move a parent+child pin or a lockstep transitive
+# hash-pinned `uv export` artifacts. Dependabot (which has no `uv` ecosystem) can only edit
+# them package-by-package: it cannot run `uv` to move a parent+child pin or a lockstep transitive
 # together. That produces un-installable PRs (e.g. bumping pydantic-core past pydantic's exact pin,
 # or protobuf past the proto-plus/grpc cap). Python dependency currency is handled by
 # `uv lock --upgrade` + re-export (the four commands in each requirements/*.txt header), gated by
@@ -12,29 +12,25 @@
 #
 # SECURITY updates run off the dependency graph, independent of this file
 # (automated-security-fixes + vulnerability-alerts are ENABLED), so a CVE is reliably DETECTED.
-# It is NOT reliably REMEDIATED, and an earlier version of this note claimed otherwise. The
-# 2026-08-05/06 cryptography advisory showed all three ways the auto-fix arm fails here:
+# It is NOT reliably REMEDIATED. The auto-fix arm fails here in three ways:
 #   * `uv in /.` errors "Declaration not found for <pkg>" when the package is declared only under
-#     [project.optional-dependencies]. cryptography lives in the a2a/http/mcp-http extras, never
-#     in [project] dependencies, so that updater cannot edit the bound at all.
+#     [project.optional-dependencies], so that updater cannot edit the bound at all.
 #   * `pip in /requirements` CAN edit requirements/*.txt, but those are `uv export` artifacts, so
 #     the PR arrives out of step with uv.lock and the requirements-drift test fails it. That PR
 #     shape is un-mergeable by construction; do not "fix" it by editing the exports by hand.
-#   * When the patched version sits OUTSIDE our own cap, no updater can reach it at all.
-#     GHSA-g6cj-pr64-35w5 was patched in 50.0.0 while the extras still said `cryptography<50`, so
-#     our own published metadata held adopters inside the advisory (fixed by hand in a7d2d22).
+#   * When the patched version sits OUTSIDE our own cap, no updater can reach it at all, and
+#     our own published metadata holds adopters inside the advisory.
 # Because that auto-fix arm cannot be trusted to produce a mergeable PR here, the DETECTOR we
-# rely on is ours, not Dependabot's: the blocking `pip-audit` job in ci.yml, which since
-# 2026-08-08 runs DAILY on a schedule rather than only on push. That trigger is the actual
-# repair for this whole failure mode. The cryptography advisory sat unnoticed for three days
-# not because nothing was watching, but because the thing that was watching only woke on a
-# push, and nobody pushed. A red "Dependabot Updates" run is still worth reading, but it is
-# now the secondary signal, and it is allowed to stay red for the structural reasons above.
+# rely on is ours, not Dependabot's: the blocking `pip-audit` job in ci.yml, which runs DAILY
+# on a schedule and not only on push. A detector that runs only on a push does not see an
+# advisory while nobody pushes. A red "Dependabot Updates" run is still worth reading, but it is
+# the secondary signal. It is allowed to stay red for the structural reasons above.
 #
-# When the gate fires, fix by hand: move BOTH bounds (widening the cap alone still permits the
-# vulnerable pin, which is why the floor is written as a security bound), then
-# `uv lock --upgrade-package <pkg>` + re-export, and prove it on the built wheel's METADATA
-# rather than on the source.
+# When the gate fires, fix by hand:
+#   1. Move BOTH bounds. Widening the cap alone still permits the vulnerable pin.
+#      That is why the floor is written as a security bound.
+#   2. Run `uv lock --upgrade-package <pkg>`, then re-export.
+#   3. Prove it on the built wheel's METADATA rather than on the source.
 version: 2
 updates:
   # Keep GitHub Actions current — especially the SHA-pinned privileged actions in the release
@@ -46,10 +42,10 @@ updates:
     commit-message:
       prefix: ci
     groups:
-      # Grouped for minor/patch only. A major is a breaking bump and gets its own PR, so the
+      # Grouped for minor/patch only. A major is a breaking bump and gets its own PR. So the
       # review is on one action instead of buried in a "N updates" batch. Without this
-      # `update-types` line the group swallows majors too: PR #47 carried setup-python v6 to v7
-      # inside a routine-looking batch, which is exactly what the header claims does not happen.
+      # `update-types` line the group swallows majors too. A major then arrives inside a
+      # routine-looking batch, which is exactly what the header claims does not happen.
       actions:
         patterns: ["*"]
         update-types: ["minor", "patch"]

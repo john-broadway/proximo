@@ -4,8 +4,8 @@
 # CI and the release run it: `docker run --rm -v "$PWD":/w -w /w debian:13 bash scripts/deb_check.sh`.
 # It installs and purges a real package, so never run it on a workstation.
 #
-# The build, the lint and every check of the package itself (Depends, the venv's python, the
-# bundled mcp, the build-path leak) live in scripts/deb_build_lint.sh and only there. This script
+# The build, the lint and every check of the package itself live in scripts/deb_build_lint.sh and
+# only there. Those checks are: Depends, the venv's python, the bundled mcp, the build-path leak. This script
 # adds what needs a real install: the build dependencies, the install, the smoke test, the purge.
 #
 # usage: scripts/deb_check.sh [OUTDIR]     the built .deb is copied to OUTDIR (default ./deb-out)
@@ -39,18 +39,21 @@ deb="$(ls "$OUT"/proximo_*_*.deb)"
 
 apt-get install -y -qq "$deb"
 
-[ -x /usr/bin/proximo ] || { echo "deb_check: /usr/bin/proximo is not there after install" >&2; exit 1; }
-# Capture first, so a non-zero exit from proximo itself fails here (and no grep -q closes a
+for c in proximo-mcp-stdio proximo-mcp-http proximo-rest proximo-a2a proximo-shell proximo; do
+    [ -x "/usr/bin/$c" ] || { echo "deb_check: /usr/bin/$c is not there after install" >&2; exit 1; }
+done
+# Capture first, so a non-zero exit from the command itself fails here (and no grep -q closes a
 # pipe early under pipefail).
-help_out="$(proximo --help)"
-printf '%s\n' "$help_out" | grep 'serve the MCP door over stdio' >/dev/null \
-    || { echo "deb_check: proximo --help does not describe the MCP door" >&2; exit 1; }
+help_out="$(proximo-mcp-stdio --help)"
+printf '%s\n' "$help_out" | grep 'serve the MCP door on standard input and output' >/dev/null \
+    || { echo "deb_check: proximo-mcp-stdio --help does not describe the MCP door" >&2; exit 1; }
 
 # The package's own smoke test, the one autopkgtest runs.
 sh debian/tests/smoke
 
 apt-get purge -y -qq proximo
-for p in /opt/venvs/proximo /usr/bin/proximo; do
+for p in /opt/venvs/proximo /usr/bin/proximo-mcp-stdio /usr/bin/proximo-mcp-http /usr/bin/proximo-rest \
+         /usr/bin/proximo-a2a /usr/bin/proximo-shell /usr/bin/proximo; do
     if [ -e "$p" ] || [ -L "$p" ]; then
         echo "deb_check: $p is still there after purge" >&2
         exit 1

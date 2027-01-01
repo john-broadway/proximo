@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Verify the Dockerfile's base-image digest against the registry, by script, not by eye.
 
-Reads every digest-pinned `FROM python:<tag>@sha256:...` line in the Dockerfile, asks Docker Hub
-for that tag's current index digest, and reports MATCH (the pin IS the tag head), BEHIND (the tag
-has moved past the pin; a fold candidate), or UNKNOWN (registry unreadable). Also refuses a
-Dockerfile whose stages disagree with each other. Exit 0 on MATCH, 1 on BEHIND or disagreement,
-2 on UNKNOWN. Read-only; no docker needed.
+This reads every digest-pinned `FROM python:<tag>@sha256:...` line in the Dockerfile, and asks
+Docker Hub for that tag's current index digest. It reports one of these:
 
-Why (2026-09-03): the base-image fold's "verified byte for byte against the registry" was an ad
-hoc one-liner nobody could re-run; a review called it unverifiable. Now it is this file.
+- MATCH: the pin IS the tag head.
+- BEHIND: the tag has moved past the pin (a fold candidate).
+- UNKNOWN: the registry is unreadable.
+
+It also refuses a Dockerfile whose stages disagree with each other. Exit 0 on MATCH, 1 on BEHIND or
+disagreement, 2 on UNKNOWN. Read-only; no docker needed.
+
+Why: a claim that the pin matches the registry byte for byte is true only if a person can run
+the check again. This file is that check.
 """
 
 from __future__ import annotations

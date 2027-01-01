@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
-"""Build the one JSON: every address Proxmox publishes, one row each, with everything Proximo judges.
+"""Build the one JSON: every path Proxmox publishes, one row each, with everything Proximo judges.
 
-    records/vendor.json.gz   the vendor's addresses, generated (scripts/build_governance_table.py)
-    records/*.toml           the authored judgments: tiers, taint, secrets, undo creates, shell rows,
-                             DIAGNOSE's battery, find's vocabulary, PLAN's notes, token sight,
-                             PLAN's consults
+    records/vendor.json.gz   the vendor's paths, generated (scripts/build_governance_table.py)
+    records/*.toml           the authored judgments: held paths, taint, secrets, undo creates, shell rows,
+                             DIAGNOSE's battery, find's vocabulary, PLAN's notes
               |
               v
-    src/proximo/core/vendor/proximo.json.gz   the one file the engine reads
+    src/proximo/vendor/proximo.json.gz   the one file the engine reads
 
-THE CHECKS RUN HERE. Every line that would do nothing (a tier key that matches no address, a taint
-line on a tunnel, a create without the twins its undo needs, a shell row the vendor now publishes,
-a net naming a snapshot the door does not serve) refuses the build by name, so a record that lies
-to its reader never ships. They are the checks the engine ran at every start until 2026-10-19,
-moved, with their words. THE COLUMNS ARE COMPUTED HERE TOO: which lane a gated row is served on,
-the read that shows a mutation's target (`twin`, `state`, `expect`), where its task is reported
-(`task_status`), the secret rule merged with the read twin's. The engine asks the row, never
-"which command is this?". `tests/test_proximo_json.py`
-rebuilds from the records and holds the committed file to it.
+THE CHECKS RUN HERE. Every line that would do nothing refuses the build by name, so a record that
+lies to its reader never ships. Examples of such a line:
+
+- a held line that matches no path;
+- a taint line on a tunnel;
+- a create without the twins its undo needs;
+- a shell row the vendor also publishes;
+- a net naming a snapshot the door does not serve.
+
+THE COLUMNS ARE COMPUTED HERE TOO:
+
+- which lane a gated row is served on;
+- the read that shows a mutation's target (`twin`, `state`, `expect`);
+- where its task is reported (`task_status`);
+- the secret rule merged with the read twin's.
+
+The engine asks the row, never "which command is this?".
+`tests/vendor/test_what_ships_is_what_the_records_build.py` rebuilds from the records and holds the
+committed file to it.
 
     uv run python scripts/build_proximo_json.py           # write the file
     uv run python scripts/build_proximo_json.py --check   # refuse if the committed file is stale
@@ -35,32 +44,24 @@ import tomllib
 from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# The file is built from THIS checkout's code, never from a Proximo installed in the environment: an
+# installed older copy would judge the records by its own rules and write them into the shipped file.
+# So src/ goes first on the path, and the imports below come after it (E402 is that order, on purpose).
 sys.path.insert(0, str(ROOT / "src"))
 
-from proximo.core.engine import diagnose, engine, rawdoor, search  # noqa: E402
-from proximo.core.engine.engine import MUTATE, READ, TIERS, placeholders  # noqa: E402
-from proximo.core.engine.errors import ProximoError  # noqa: E402
-from proximo.core.vendor import apitree, shell  # noqa: E402
+from proximo.core import diagnose, ledger_row, search  # noqa: E402
+from proximo.core.arguments import placeholders  # noqa: E402
+from proximo.core.row import MUTATE, READ, row_of  # noqa: E402
+from proximo.errors import ProximoError  # noqa: E402
+from proximo.vendor import api_tree, pct  # noqa: E402
 
 RECORDS = ROOT / "records"
 VENDOR = RECORDS / "vendor.json.gz"
-OUT = ROOT / "src" / "proximo" / "core" / "vendor" / "proximo.json.gz"
+OUT = ROOT / "src" / "proximo" / "vendor" / "proximo.json.gz"
 SCHEMA = 1
 #: The authored inputs, by the name their refusals use.
-AUTHORED = ("tiers.toml", "taint.toml", "secrets.toml", "undo.toml", "shell.toml", "diagnose.toml", "vocab.toml",
-            "notes.toml", "sight.toml", "consult.toml", "args.toml")
-
-
-def family(path: str) -> str:
-    """The 2-segment literal cut a tier is authored against: `/nodes/{node}/qemu/{vmid}` -> `/nodes/qemu`.
-
-    Placeholders are DROPPED, not counted, so `/nodes/{node}/qemu` and `/nodes/{node}/qemu/{vmid}/config`
-    share one family. Keys are PRODUCT-PREFIXED, so the 805 ungated mutating addresses (865 with
-    the gated ones) collapse to 197 families, not the 145 an unprefixed count gives -- the engine
-    keys on `product:family`, and quoting the unprefixed number understated the authoring job by 36%.
-    """
-    segs = [s for s in path.split("/") if s and not s.startswith("{")]
-    return "/" + "/".join(segs[:2])
+AUTHORED = ("held.toml", "taint.toml", "secrets.toml", "undo.toml", "shell.toml", "diagnose.toml", "vocab.toml",
+            "notes.toml")
 
 
 def _toml(name: str, text: str | None) -> dict:
@@ -73,96 +74,39 @@ def _toml(name: str, text: str | None) -> dict:
                            "refuses until the record parses") from exc
 
 
-def tiers(text: str | None) -> dict[str, dict[str, str]]:
-    """Authored blast-radius verdicts. Absent file = nothing authored = everything strict.
+def held(text: str | None) -> dict[str, str]:
+    """`held.toml`'s `[held]` table: the paths that Proximo refuses, each with its sentence.
 
-    A line is `"plane:METHOD /path" = "tier"` or, the shipped form,
-    `"plane:METHOD /path" = { tier = "tier", why = "the human sentence" }`. The sentence is
-    what an operator reads at plan time: a grant is the tier, the reason to make it is the
-    sentence, and a file that carried only the word taught nobody anything.
+    A line is `"product:METHOD /path" = { why = "..." }`. The engine refuses the path with this sentence
+    before arm is asked. Every other published change is open to an armed operator.
+    An absent file or an empty table refuses the build: with no line, each held path would be open.
     """
-    parsed = _toml("tiers.toml", text).get("tier", {})
-    raw_families, raw_held = parsed.get("family", {}), parsed.get("held", {})
-    if not isinstance(raw_families, dict) or not isinstance(raw_held, dict):
-        raise ProximoError(
-            "tiers.toml: `family` and `held` name the [tier.family] and [tier.held] sub-tables and "
-            f"cannot also be address keys (got {raw_families!r}, {raw_held!r})."
-        )
-    # [tier.held]: `"plane:METHOD /path" = { why = "..." }`. A judged refusal, no tier: the
-    # engine refuses the address with this sentence before arm is asked. A line that also
-    # carries a tier, or an address that is tiered AND held, is an ambiguity, refused whole.
-    held = {}
-    for key, value in raw_held.items():
-        v = value if isinstance(value, dict) else {}
-        sentence = v.get("why")
-        if "tier" in v:
-            raise ProximoError(f"tiers.toml: held line {key!r} carries a tier; a held address has a sentence, "
-                               "not a grant (move the line to [tier] to open it)")
+    whole = _toml("held.toml", text)
+    if set(whole) - {"held"} or not isinstance(whole.get("held", {}), dict):
+        raise ProximoError("held.toml holds the [held] table and nothing else")
+    out = {}
+    for key, value in whole.get("held", {}).items():
+        if not isinstance(value, dict) or set(value) != {"why"}:
+            raise ProximoError(f"held.toml: held line {key!r} takes exactly why")
+        sentence = value["why"]
         if not isinstance(sentence, str) or len(sentence.split()) < 4:
-            raise ProximoError(f"tiers.toml: held line {key!r} is without a why; the sentence is the judgement")
-        held[key] = sentence.strip()
-    authored, families, why, bad = {}, {}, {}, {}
-    for scope, entries in (("address", {k: v for k, v in parsed.items() if k not in ("family", "held")}),
-                           ("family", dict(raw_families))):
-        for key, value in entries.items():
-            tier, sentence = value, None
-            if isinstance(value, dict):
-                tier, sentence = value.get("tier"), value.get("why")
-                if not isinstance(sentence, str) or not sentence.strip():
-                    bad[key] = value      # the table form exists to carry the sentence
-                    continue
-            if not isinstance(tier, str) or tier not in TIERS:
-                bad[key] = value
-                continue
-            (authored if scope == "address" else families)[key] = tier
-            if sentence:
-                why[key] = sentence.strip()
-    if bad:
-        raise ProximoError(
-            f"tiers.toml carries lines outside the vocabulary or without a why: {bad}. "
-            f"Valid tiers: {', '.join(sorted(TIERS))}; the table form needs a non-empty `why`."
-        )
-    if both := sorted(set(held) & set(authored)):
-        raise ProximoError(f"tiers.toml: {', '.join(both[:3])} is both held and tiered; one judgement per address")
-    return {"address": authored, "family": families, "why": why, "held": held}
-
-
-def raises(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, list[dict]]:
-    """`tiers.toml`'s `[raise]` table: a tier RAISED by a value the call names (the service a stop
-    names, John 2026-10-25). Each line names its `addresses`, `when` (a bound or published name ->
-    the values), the higher `tier` and `why`. Per address, the raises the engine judges. A line
-    naming no published address, or one that would not raise, is refused here; the row-level rules
-    are `apitree.raise_problem`'s, shared with the loader, and run once the tiers are stamped."""
-    parsed = _toml("tiers.toml", text).get("raise", {})
-    if not isinstance(parsed, dict):
-        raise ProximoError("tiers.toml: `raise` names the [raise.<name>] tables")
-    out: dict[str, list[dict]] = {}
-    for name, line in parsed.items():
-        if not isinstance(line, dict) or set(line) != {"addresses", "when", "tier", "why"}:
-            raise ProximoError(f"tiers.toml: raise {name!r} takes exactly addresses, when, tier and why")
-        if not isinstance(line["addresses"], list) or not line["addresses"]:
-            raise ProximoError(f"tiers.toml: raise {name!r} names no addresses")
-        when = line["when"]
-        if isinstance(when, dict):
-            when = {k: [apitree.raise_value(v) for v in vals] if isinstance(vals, list) else vals
-                    for k, vals in when.items()}
-        for key in line["addresses"]:
-            product, _, address = str(key).partition(":")
-            method, _, path = address.partition(" ")
-            if (product, method, path) not in rows:
-                raise ProximoError(f"tiers.toml: raise {name!r} names {key!r}, which matches no published address")
-            out.setdefault(key, []).append({"when": when, "tier": line["tier"], "why": line["why"]})
+            raise ProximoError(f"held.toml: held line {key!r} is without a why; the sentence is the judgement")
+        out[key] = sentence.strip()
+    if not out:
+        raise ProximoError("held.toml holds no path: an armed operator would run each path that the "
+                           "record refuses; the build refuses until the record has its lines")
     return out
 
 
+
 def untrusted(text: str | None) -> dict[str, str]:
-    """The untrusted-channel record: address -> the sentence that classifies it. Absent file =
-    nothing classified. A line is `"plane:METHOD /path" = { why = "the sentence" }`; a line
+    """The untrusted-channel record: path -> the sentence that classifies it. Absent file =
+    nothing classified. A line is `"product:METHOD /path" = { why = "the sentence" }`; a line
     without a why, or a file that does not parse, refuses the build by name: a record that cannot
-    be read cannot say which reads taint, and guessing is the one thing a taint model must never do."""
+    be read cannot say which reads taint, and a taint model must never guess."""
     parsed = _toml("taint.toml", text).get("untrusted", {})
     if not isinstance(parsed, dict):
-        raise ProximoError("taint.toml: `untrusted` must be a table of address lines")
+        raise ProximoError("taint.toml: `untrusted` must be a table of path lines")
     out, bad = {}, {}
     for key, value in parsed.items():
         why = value.get("why") if isinstance(value, dict) else None
@@ -177,13 +121,18 @@ def untrusted(text: str | None) -> dict[str, str]:
 
 
 def secrets(text: str | None) -> tuple[dict[str, dict], dict[str, list[str]]]:
-    """The secret record, both halves: address -> the READ rule (fields withheld, URL fields whose
-    userinfo is masked, the `key` names of `{key, value}` rows whose values are withheld, whether a
-    text body's `password:` lines are masked, the bearer sentence), and address -> the ARGUMENT
-    names a mutation's ledger row fingerprints.
-    FAILS CLOSED where taint.toml fails open: an absent taint record marks nothing, an absent secret
-    record would serve every credential it names, so absence, a parse failure, or a line without a
-    why or without a field refuses the build by name."""
+    """The secret record, both halves. One half gives, for each path, the ARGUMENT names a mutation's
+    ledger row fingerprints. The other half gives, for each path, the READ rule:
+
+    - the fields withheld;
+    - the URL fields whose userinfo is masked;
+    - the `key` names of `{key, value}` rows whose values are withheld;
+    - whether a text body's `password:` lines are masked;
+    - the bearer sentence.
+
+    FAILS CLOSED where taint.toml fails open. An absent taint record marks nothing, but an absent secret
+    record would serve every credential it names. So absence, a parse failure, or a line without a field
+    refuses the build by name. A `bearer` line carries `why`: the sentence that the caller is shown."""
     if text is None:
         raise ProximoError("secrets.toml cannot be read (absent): the door would serve the credentials "
                            "the record exists to withhold")
@@ -193,7 +142,7 @@ def secrets(text: str | None) -> tuple[dict[str, dict], dict[str, list[str]]]:
         raise ProximoError(f"secrets.toml cannot be read ({type(exc).__name__}): the door would serve the "
                            "credentials the record exists to withhold") from exc
     if not isinstance(parsed, dict) or not parsed:
-        raise ProximoError("secrets.toml: `secret` must be a non-empty table of address lines")
+        raise ProximoError("secrets.toml: `secret` must be a non-empty table of path lines")
     reads, bad = {}, {}
     for key, value in parsed.items():
         v = value if isinstance(value, dict) else {}
@@ -202,7 +151,8 @@ def secrets(text: str | None) -> tuple[dict[str, dict], dict[str, list[str]]]:
         if (isinstance(v.get("args"), list) or isinstance(v.get("public"), list)) and not (
                 drop or urls or rows or text_ is True or bearer is True):
             continue  # an ARG line (fingerprinted, or judged not secret); the passes below own it
-        if (not isinstance(why, str) or not why.strip() or not (drop or urls or rows or text_ is True or bearer is True)
+        if ((bearer is True and (not isinstance(why, str) or not why.strip()))
+                or not (drop or urls or rows or text_ is True or bearer is True)
                 or not isinstance(text_, bool) or not isinstance(bearer, bool)
                 or not all(isinstance(f, str) and f for f in [*drop, *urls, *rows])):
             bad[key] = value
@@ -210,55 +160,53 @@ def secrets(text: str | None) -> tuple[dict[str, dict], dict[str, list[str]]]:
         reads[key] = {"drop": sorted(drop), "userinfo": sorted(urls), "rows": sorted(rows), "text": text_,
                       "bearer": why if bearer else None}
     if bad:
-        raise ProximoError(f"secrets.toml carries lines without a why or a field: {bad}")
+        raise ProximoError(f"secrets.toml carries lines without a field, or bearer lines without a why: {bad}")
     # Argument names a mutation's ledger row must fingerprint: a line carrying an `args` list. The
-    # READ rule withholds a credential the vendor SENDS; this one, a credential the caller SENDS (a
-    # guest exec's argv and stdin, a file-write's content), which the name rule does not match.
+    # READ rule withholds a credential the vendor SENDS. This rule fingerprints a credential the caller
+    # SENDS (a guest exec's argv and stdin, a file-write's content), which the name rule does not match.
     args, bad = {}, {}
     for key, value in parsed.items():
         v = value if isinstance(value, dict) else {}
         if "args" not in v:
             continue
-        names, why = v.get("args"), v.get("why")
-        if (not isinstance(names, list) or not names or not all(isinstance(a, str) and a for a in names)
-                or not isinstance(why, str) or not why.strip()):
+        names = v.get("args")
+        if not isinstance(names, list) or not names or not all(isinstance(a, str) and a for a in names):
             bad[key] = value
             continue
         args[key] = sorted(names)
     if bad:
-        raise ProximoError(f"secrets.toml carries arg-secret lines without a why or field names: {bad}")
+        raise ProximoError(f"secrets.toml carries arg-secret lines without field names: {bad}")
     return reads, args
 
 
 def arg_public(text: str | None) -> dict[str, list[str]]:
-    """address -> the argument names the NAME rule would fingerprint that are NOT secret values (an identifier, a
-    public key, a path, a boolean): a `public` list with a `public_why` on a line of `secrets.toml`. Parsed
+    """path -> the argument names the NAME rule would fingerprint that are NOT secret values (an identifier, a
+    public key, a path, a boolean): a `public` list on a line of `secrets.toml`. Parsed
     after `secrets` has accepted the file."""
     parsed = tomllib.loads(text or "").get("secret") or {}
     out, bad = {}, {}
     for key, value in parsed.items():
         v = value if isinstance(value, dict) else {}
-        if "public" not in v and "public_why" not in v:
+        if "public" not in v:
             continue
-        names, why = v.get("public"), v.get("public_why")
-        if (not isinstance(names, list) or not names or not all(isinstance(a, str) and a for a in names)
-                or not isinstance(why, str) or not why.strip()):
+        names = v.get("public")
+        if not isinstance(names, list) or not names or not all(isinstance(a, str) and a for a in names):
             bad[key] = value
             continue
         out[key] = sorted(names)
     if bad:
-        raise ProximoError(f"secrets.toml carries public-argument lines without a why or names: {bad}")
+        raise ProximoError(f"secrets.toml carries public-argument lines without names: {bad}")
     return out
 
 
 def refuse_inert_public(rows: dict, public: dict) -> None:
-    """A `public` name the address does not publish, or that the name rule would not have fingerprinted
-    anyway, does nothing and tells its reader it did."""
+    """A `public` name the path does not publish, or that the name rule would not fingerprint,
+    does nothing and tells its reader it did."""
     inert = []
     for key, names in public.items():
         row = next((r for r in rows.values() if r.key == key and r.access == MUTATE and not r.excluded), None)
         for n in names:
-            if row is None or n not in row.params or not engine.name_looks_secret(n):
+            if row is None or n not in row.params or not ledger_row.name_looks_secret(n):
                 inert.append(f"{key}: {n}")
     if inert:
         raise ProximoError(f"secrets.toml names public argument(s) that do nothing (not a parameter of a live "
@@ -267,8 +215,11 @@ def refuse_inert_public(rows: dict, public: dict) -> None:
 
 def shell_rows(text: str | None, vendor: set[tuple[str, str, str]]) -> list[dict]:
     """The container shell lane's AUTHORED rows (shell.toml), in the table's own row shape. The
-    build refuses a row the vendor also publishes (it would shadow the vendor), a method whose
-    access is not the one declared, and a row without params for its path placeholders."""
+    build refuses, among others:
+
+    - a row the vendor also publishes, because it would shadow the vendor;
+    - a method whose access is not the one declared;
+    - a row without params for its path placeholders."""
     if text is None:
         raise ProximoError("shell.toml is absent; the shell lanes have no rows to serve")
     doc = _toml("shell.toml", text)
@@ -281,7 +232,7 @@ def shell_rows(text: str | None, vendor: set[tuple[str, str, str]]) -> list[dict
             raise ProximoError(f"shell.toml: a row needs a method and a path, got {sorted(r)}")
         key = ("pve", r["method"], r["path"])
         sample = r["path"].replace("{node}", "n").replace("{vmid}", "1")
-        if r["method"] not in ("GET", "POST") or not shell.dialable(sample):
+        if r["method"] not in ("GET", "POST") or not pct.dialable(sample):
             raise ProximoError(f"shell.toml: {r['method']} {r['path']} is not a call the ssh wire can dial "
                                "(GET or POST, /nodes/{node}/lxc/{vmid}/<exec|psql|logs|probe>, "
                                "/nodes/{node}/probe)")
@@ -302,21 +253,26 @@ def shell_rows(text: str | None, vendor: set[tuple[str, str, str]]) -> list[dict
         net = r.get("net")
         if net is not None and (not isinstance(net, dict) or set(net) != {"snapshot", "rollback"}
                                 or not all(isinstance(v, str) and v for v in net.values())):
-            raise ProximoError(f"shell.toml: {r['method']} {r['path']} net must name a snapshot and a rollback address")
+            raise ProximoError(f"shell.toml: {r['method']} {r['path']} net must name a snapshot and a rollback path")
         out.append({"product": "pve", "method": r["method"], "path": r["path"], "access": want,
-                    "excluded": False, "gate": gate, "params": r["params"], "tier": None, "wire": "ssh",
+                    "excluded": False, "gate": gate, "params": r["params"], "wire": "ssh",
                     "description": r["description"], "net": net})
     return out
 
 
 def refuse_bad_net(rows: list[dict], index: dict[tuple[str, str, str], dict]) -> None:
-    """A row's `net` promises UNDO a snapshot before the act and a rollback after, so it is refused
-    unless both are POSTs the door serves on the act's OWN guest (the same `{node}`/`{vmid}` or
-    `{remote}`/`{vmid}` path), the snapshot publishes `snapname` without naming one in its path,
-    and the rollback names `{snapname}`. On the ssh wire (shell.toml) an ssh row's `snapshot`
-    parameter without a net, or a net without one, promises an undo the engine will not take (the
-    vendor's own `snapshot` parameters name a snapshot to read, not a net to take). On the API wire
-    (undo.toml [net]) a net is exactly a rollback's own, `apitree.rollback_net`."""
+    """A row's `net` promises UNDO a snapshot before the act and a rollback after. It is refused unless
+    all of these are true:
+
+    - Both are POSTs the door serves on the act's OWN guest (the same `{node}`/`{vmid}` or
+      `{remote}`/`{vmid}` path).
+    - The snapshot publishes `snapname` without naming one in its path.
+    - The path of the rollback names `{snapname}`.
+
+    On the ssh wire (shell.toml), a row's `snapshot` parameter and a net come together. One without the
+    other promises an undo the engine will not take. The vendor's own `snapshot` parameters are not this
+    parameter: they name a snapshot to read, not a net to take. On the API wire (undo.toml [net]) a net
+    is exactly a rollback's own, `api_tree.rollback_net`."""
     for r in rows:
         key, net, snap = f'{r["product"]}:{r["method"]} {r["path"]}', r["net"], r["params"].get("snapshot")
         ssh = r.get("wire", "http") == "ssh"
@@ -330,42 +286,41 @@ def refuse_bad_net(rows: list[dict], index: dict[tuple[str, str, str], dict]) ->
                 raise ProximoError(f"{key}: `snapshot` must be a boolean parameter")
             own = r["path"].rpartition("/")[0] + "/"
         else:
-            if net != apitree.rollback_net(r):
+            if net != api_tree.rollback_net(r):
                 raise ProximoError(f"{key}: a net on the API wire is the snapshot and rollback of its own guest")
             own = r["path"].partition("/snapshot/")[0] + "/"
-        for what, address in net.items():
-            method, _, path = address.partition(" ")
+        for what, api_path in net.items():
+            method, _, path = api_path.partition(" ")
             t = index.get((r["product"], method, path))
             if (t is None or t["excluded"] or t["gate"] or method != "POST" or not path.startswith(own)
                     or (what == "snapshot" and ("snapname" not in t["params"] or "{snapname}" in path))
                     or (what == "rollback" and "{snapname}" not in path)):
-                raise ProximoError(f"{key}: net {what} {address!r} is not a mutation the door serves "
+                raise ProximoError(f"{key}: net {what} {api_path!r} is not a mutation the door serves "
                                    "on the command's own container")
 
 
 def nets(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, dict[str, str]]:
-    """`undo.toml`'s `[net]` table: the snapshot rollbacks that take a safety snapshot first, each
-    with its sentence. Proxmox publishes no read of a guest to capture before a rollback discards
-    what happened since the snapshot, so the only net is another snapshot, waited, and the
-    rollback is not run when it does not land. The line carries only its `why`: the snapshot and
-    the rollback are derived from the address (`apitree.rollback_net`), so no line can name a net
-    the address does not support. Refused unless the address is a published, ungated POST rollback
-    on the API wire whose guest publishes a snapshot create the door serves. Absent file = none."""
+    """`undo.toml`'s `[net]` table: the snapshot rollbacks that take a safety snapshot first.
+    Proxmox publishes no read of a guest to capture before a rollback discards
+    what happened since the snapshot. So the only net is another snapshot. The engine waits for that
+    snapshot, and does not run the rollback when the snapshot does not succeed. The line
+    is its path and `true`: the snapshot and the rollback are derived from the path
+    (`api_tree.rollback_net`), so no line can name a net the path does not support. Refused unless the
+    path is a published, ungated POST rollback on the API wire whose guest publishes a snapshot create
+    the door serves. Absent file = none."""
     parsed = _toml("undo.toml", text).get("net", {})
     if not isinstance(parsed, dict):
         raise ProximoError("undo.toml: `net` names the [net] table")
     out: dict[str, dict[str, str]] = {}
     for key, value in parsed.items():
-        product, _, address = key.partition(":")
-        method, _, path = address.partition(" ")
+        product, _, api_path = key.partition(":")
+        method, _, path = api_path.partition(" ")
         row = rows.get((product, method, path))
         if row is None or row["excluded"]:
-            raise ProximoError(f"undo.toml: net line {key!r} matches no published address")
-        if not isinstance(value, dict) or set(value) != {"why"} or not isinstance(value["why"], str) \
-                or len(value["why"].split()) < 4 or value["why"] != value["why"].strip():
-            raise ProximoError(f"undo.toml: net line {key!r} takes exactly a why of four words or more; "
-                               "the sentence is the judgement")
-        derived = apitree.rollback_net(row)
+            raise ProximoError(f"undo.toml: net line {key!r} matches no published path")
+        if value is not True:
+            raise ProximoError(f"undo.toml: net line {key!r} takes `true` and nothing else")
+        derived = api_tree.rollback_net(row)
         if (derived is None or row["access"] != MUTATE or row["gate"] or row.get("wire", "http") != "http"):
             raise ProximoError(f"undo.toml: net line {key!r} is not a snapshot rollback the door serves on the "
                                "API wire; a net is a snapshot taken first and this rollback after")
@@ -379,16 +334,16 @@ def nets(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, 
 
 def lane(r: dict) -> str | None:
     """The opt-in lane a GATED row is served on when its operator switch and allowlist say so
-    (spine.opt_in_refusal): the shell lanes by the row's own shape, the download lane for the
-    byte streams, the guest agent's subtree (one definition, rawdoor's). None = ungated, or a
+    (gates.opt_in_refusal): the shell lanes by the row's own shape, the download lane for the
+    byte streams, the guest agent's subtree (one definition, path_check's). None = ungated, or a
     hard gate the door never serves."""
     if not r["gate"]:
         return None
     if r.get("wire", "http") == "ssh":
-        return shell.lane_of(r["path"])
-    if rawdoor.is_stream(r["product"], r["path"]):
+        return pct.lane_of(r["path"])
+    if api_tree.is_stream(r["product"], r["path"]):
         return "download"
-    return "agent" if r["product"] == "pve" and r["path"].startswith(rawdoor.AGENT_PREFIX) else None
+    return "agent" if r["product"] == "pve" and r["path"].startswith(api_tree.AGENT_PREFIX) else None
 
 
 #: What a power action aims at: `start` means `running`, `stop` means `stopped`, ...
@@ -396,10 +351,13 @@ EXPECTED = {"start": "running", "stop": "stopped", "shutdown": "stopped", "resum
 
 
 def reads_of(r: dict, index: dict[tuple[str, str, str], dict]) -> dict[str, Any]:
-    """A mutation's reads: `twin`, the GET the vendor publishes at the same path (UNDO's capture
-    and the plan's current; gated or tunnelled, it is named, not read), and `state`, the parent's
-    `/current` an action with no served twin is read through (13 guest power actions, 2 HA), with
-    `expect`, the status four of them aim at. All null on a read."""
+    """A mutation's reads. All are null on a read.
+
+    - `twin` is the GET the vendor publishes at the same path, for UNDO's capture and the plan's current.
+      A gated or tunnelled twin is named, not read.
+    - `state` is the parent's `/current`. An action with no served twin is read through it (13 guest
+      power actions, 2 HA).
+    - `expect` is the status four of those actions aim at."""
     out: dict[str, Any] = {"twin": None, "state": None, "expect": None}
     if r["access"] != MUTATE:
         return out
@@ -415,9 +373,9 @@ def reads_of(r: dict, index: dict[tuple[str, str, str], dict]) -> dict[str, Any]
 
 
 def task_status(r: dict, index: dict[tuple[str, str, str], dict]) -> str | None:
-    """Where the plane reports a task this mutation submits: PDM's remote form under a remote's own
-    tree (the remote from the path the operator was allowed), else the node's, which every plane
-    publishes. Refused when the plane does not publish it: a wait on an address the plane lacks
+    """Where the product reports a task this mutation submits: PDM's remote form under a remote's own
+    tree (the remote from the path the operator was allowed), else the node's, which every product
+    publishes. Refused when the product does not publish it: a wait on a path the product lacks
     never closes."""
     if r["access"] != MUTATE or r["excluded"]:
         return None
@@ -430,10 +388,10 @@ def task_status(r: dict, index: dict[tuple[str, str, str], dict]) -> str | None:
 
 
 def merged_secret(own: dict | None, twin: dict | None) -> dict | None:
-    """A mutation's answer is governed by its OWN line merged with its read twin's: the twin's
-    drops still withhold a mutation that echoes its resource, bearer comes from the own line alone
-    (an own bearer line replaced the twin's `password` drop wholesale). A read's rule is
-    its own line; a mutation with no own line is governed by the twin's."""
+    """A mutation's answer is governed by its OWN line merged with its read twin's. The twin's drops
+    still withhold a mutation that echoes its resource. The bearer sentence comes from the own line
+    alone, and an own bearer line does not replace the twin's drops. A read's rule is its own line; a
+    mutation with no own line is governed by the twin's."""
     if own is None or twin is None:
         return twin if own is None else own
     return {"drop": sorted(set(own["drop"]) | set(twin["drop"])),
@@ -442,27 +400,31 @@ def merged_secret(own: dict | None, twin: dict | None) -> dict | None:
             "text": own["text"] or twin["text"], "bearer": own["bearer"]}
 
 
-def creates(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, str]:
+def creates(text: str | None, rows: dict[tuple[str, str, str], dict]) -> set[str]:
     """`undo.toml`'s `[create]` table: the POSTs at an item path that CREATE the record the path
-    names, each with its sentence. A line promises an undo the engine will deliver, so it is
-    refused unless the address is a published, ungated POST with a published, ungated GET (to read
-    the record back) and DELETE (to put absence back) at the same path. Keyed on the address,
-    never the shape: a POST at an item path with both twins can still be an action (a restore, a
-    copy, a rule added to a group) whose "absent" would delete what was there. Absent file = none
-    judged = every create at an item path keeps its refusal when its read-back fails."""
+    names. A line promises an undo the engine will deliver. So it is
+    refused unless these three are published and ungated at the same path:
+
+    - the POST itself;
+    - a GET, to read the record back;
+    - a DELETE, to put absence back.
+
+    Keyed on the path, never the shape. A POST at an item path with both twins can still be an action
+    (a restore, a copy, a rule added to a group). The "absent" of such an action would delete what was
+    there. Absent file = none judged = every create at an item path keeps its refusal when its read-back
+    fails."""
     parsed = _toml("undo.toml", text).get("create", {})
     if not isinstance(parsed, dict):
         raise ProximoError("undo.toml: `create` names the [create] table")
-    out: dict[str, str] = {}
+    out: set[str] = set()
     for key, value in parsed.items():
-        sentence = value.get("why") if isinstance(value, dict) else None
-        if not isinstance(sentence, str) or len(sentence.split()) < 4:
-            raise ProximoError(f"undo.toml: create line {key!r} is without a why; the sentence is the judgement")
-        product, _, address = key.partition(":")
-        method, _, path = address.partition(" ")
+        if value is not True:
+            raise ProximoError(f"undo.toml: create line {key!r} takes `true` and nothing else")
+        product, _, api_path = key.partition(":")
+        method, _, path = api_path.partition(" ")
         row = rows.get((product, method, path))
         if row is None or row["excluded"]:
-            raise ProximoError(f"undo.toml: create line {key!r} matches no published address")
+            raise ProximoError(f"undo.toml: create line {key!r} matches no published path")
         if method != "POST" or row["access"] != MUTATE or row["gate"]:
             raise ProximoError(f"undo.toml: create line {key!r} is not a POST the door serves; a create is a POST")
         for twin in ("GET", "DELETE"):
@@ -472,114 +434,38 @@ def creates(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[st
                 raise ProximoError(f"undo.toml: create line {key!r} has no {twin} {path} the door serves; "
                                    f"without it UNDO cannot {need}")
             # THE TWIN IS CALLED WITH THE PATH ALONE: the capture's read and the restore's delete
-            # send no arguments, so a twin that requires one would refuse at check_args every time
-            # and the line would promise an undo the engine never delivers.
+            # send no arguments. A twin that requires one would refuse at check_args every time, and
+            # the line would promise an undo the engine never delivers.
             asks = sorted(k for k, v in t["params"].items()
                           if not v.get("optional") and k not in placeholders(t["path"]))
             if asks:
                 raise ProximoError(f"undo.toml: create line {key!r}: {twin} {path} requires {', '.join(asks)} beyond "
                                    f"the path, and UNDO calls it with the path alone; it cannot {need}")
-        out[key] = sentence.strip()
+        out.add(key)
     return out
 
 
 def notes(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, list[dict]]:
-    """`notes.toml`'s `[note]` table: per address, the consequences the plan prints when the call's
+    """`notes.toml`'s `[note]` table: per path, the consequences the plan prints when the call's
     own arguments meet a line's condition (`given`, `not_given`), each with what it says and why.
-    A note is advice and gates nothing; a line that could never show, or could show a name the
-    address does not take, is refused here in the words the loader uses (`apitree.note_problem`).
+    A note is advice and gates nothing. A line that could never show is refused here. So is a line that
+    could show a name the path does not take. The loader uses the same words (`api_tree.note_problem`).
     Absent file = no notes."""
     parsed = _toml("notes.toml", text).get("note", {})
     if not isinstance(parsed, dict):
         raise ProximoError("notes.toml: `note` names the [note] table")
     out: dict[str, list[dict]] = {}
     for key, value in parsed.items():
-        product, _, address = key.partition(":")
-        method, _, path = address.partition(" ")
+        product, _, api_path = key.partition(":")
+        method, _, path = api_path.partition(" ")
         row = rows.get((product, method, path))
         if row is None or row["excluded"]:
-            raise ProximoError(f"notes.toml: note line {key!r} matches no published address")
+            raise ProximoError(f"notes.toml: note line {key!r} matches no published path")
         if not isinstance(value, list) or not value:
             raise ProximoError(f"notes.toml: note line {key!r} is not a list of notes")
-        if wrong := apitree.notes_problem(value, row):
+        if wrong := api_tree.notes_problem(value, row):
             raise ProximoError(f"notes.toml: note line {key!r} {wrong}")
-        out[key] = [{k: n[k] for k in apitree.note_keys(n)} for n in value]
-    return out
-
-
-def sight(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, dict]:
-    """`sight.toml`'s `[sight]` table: per read address, what an EMPTY answer cannot be taken to
-    mean (`what`), which privileges the token must hold for the list to have been seen at all
-    (`sighted`: alternatives, each a list of `privilege@path`), when it applies (`when`: a
-    parameter's values; the parameter absent counts), and the judgement (`why`). A line that could
-    never be judged or names what the address does not take is refused in the words the loader
-    uses (`apitree.sight_problem`). Absent file = no line."""
-    parsed = _toml("sight.toml", text).get("sight", {})
-    if not isinstance(parsed, dict):
-        raise ProximoError("sight.toml: `sight` names the [sight] table")
-    out: dict[str, dict] = {}
-    for key, value in parsed.items():
-        product, _, address = key.partition(":")
-        method, _, path = address.partition(" ")
-        row = rows.get((product, method, path))
-        if row is None or row["excluded"]:
-            raise ProximoError(f"sight.toml: sight line {key!r} matches no published address")
-        if wrong := apitree.sight_problem(value, row, rows):
-            raise ProximoError(f"sight.toml: sight line {key!r} {wrong}")
-        out[key] = {k: value[k] for k in apitree.SIGHT_KEYS}
-    return out
-
-
-#: A consult's why names what the vendor does not do (bar 4): a sentence, not a label.
-CONSULT_WHY_WORDS = 8
-
-
-def consults(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, str]:
-    """`consult.toml`'s `[consult]` table: per mutation address, the judge its plan consults
-    (`proximo.core.engine.consult.JUDGES`) and why. The reads are the judge's, declared in code; the line
-    says which addresses consult which judge. Refused here, in the loader's words where the rule is
-    shared (`apitree.consult_problem`): an address that matches nothing, a line that is not exactly
-    `judge` and `why`, a why under eight words, and, once the tiers are stamped, a judge that does
-    not exist or could not run on that row. Absent file = no consults."""
-    parsed = _toml("consult.toml", text).get("consult", {})
-    if not isinstance(parsed, dict):
-        raise ProximoError("consult.toml: `consult` names the [consult] table")
-    out: dict[str, str] = {}
-    for key, value in parsed.items():
-        product, _, address = key.partition(":")
-        method, _, path = address.partition(" ")
-        row = rows.get((product, method, path))
-        if row is None:
-            raise ProximoError(f"consult.toml: consult line {key!r} matches no published address")
-        if not isinstance(value, dict) or set(value) != {"judge", "why"}:
-            raise ProximoError(f"consult.toml: consult line {key!r} takes exactly judge and why")
-        why = value["why"]
-        if not isinstance(why, str) or len(why.split()) < CONSULT_WHY_WORDS or why != why.strip():
-            raise ProximoError(f"consult.toml: consult line {key!r} is without a why of at least "
-                               f"{CONSULT_WHY_WORDS} words; the sentence names what the vendor does not do")
-        out[key] = value["judge"]
-    return out
-
-
-def one_of(text: str | None, rows: dict[tuple[str, str, str], dict]) -> dict[str, dict]:
-    """`args.toml`'s `[one_of]` table: per mutation, the parameters a call must name at least one
-    of (`names`) and the judgement (`why`). The vendor accepts a call that names none and does the
-    nothing it asked for; the refusal is authored, on the address. A line that could never refuse,
-    or names what the address does not take, is refused here in the words the loader uses
-    (`apitree.one_of_problem`). Absent file = no rule."""
-    parsed = _toml("args.toml", text).get("one_of", {})
-    if not isinstance(parsed, dict):
-        raise ProximoError("args.toml: `one_of` names the [one_of] table")
-    out: dict[str, dict] = {}
-    for key, value in parsed.items():
-        product, _, address = key.partition(":")
-        method, _, path = address.partition(" ")
-        row = rows.get((product, method, path))
-        if row is None or row["excluded"]:
-            raise ProximoError(f"args.toml: one_of line {key!r} matches no published address")
-        if wrong := apitree.one_of_problem(value, row):
-            raise ProximoError(f"args.toml: one_of line {key!r} {wrong}")
-        out[key] = {k: value[k] for k in apitree.ONE_OF_KEYS}
+        out[key] = [{k: n[k] for k in api_tree.note_keys(n)} for n in value]
     return out
 
 
@@ -606,45 +492,42 @@ def battery(text: str | None) -> list[dict[str, Any]]:
 
 
 def vocab(text: str | None) -> list[dict[str, Any]]:
-    """`records/vocab.toml` as the one JSON's `vocab` list (`word`, `means`, `why`), authored order
-    kept. The words are checked by `search.compile_vocab` in `build`."""
+    """`records/vocab.toml` as the one JSON's `vocab` list (`word`, `means`), authored order
+    kept. The words are checked by `search.compile_vocabulary` in `build`."""
     if text is None:
         raise ProximoError("vocab.toml is absent; find has no vocabulary and the build refuses")
     raw = _toml("vocab.toml", text).get("synonym") or {}
     if not isinstance(raw, dict) or not raw:
         raise ProximoError("vocab.toml: `synonym` must be a non-empty table of words")
-    return [{"word": word, **(spec if isinstance(spec, dict) else {"means": spec})} for word, spec in raw.items()]
+    if bad := sorted(w for w, spec in raw.items() if not isinstance(spec, dict) or set(spec) != {"means"}):
+        raise ProximoError(f"vocab.toml: a line takes `means` and nothing else: {bad}")
+    return [{"word": word, "means": spec["means"]} for word, spec in raw.items()]
 
 
-def refuse_inert_keys(rows: dict, tier: dict) -> None:
-    """A tier key that matches no address is refused, never silently ignored.
+def refuse_inert_keys(rows: dict, held: dict) -> None:
+    """A held line that matches no path is refused, never silently ignored.
 
-    The backends spell placeholders `{n}` and `{mid}`; the vendor table spells them `{node}` and
-    `{monid}`. A key carrying the wrong spelling matches nothing, the engine keeps refusing, and
-    the author believes they authored something. It fails CLOSED, so it is safe -- and that is
-    exactly why it would never be noticed. An authored line that does nothing is a lie the file
-    tells its reader.
+    The vendor table spells placeholders `{node}` and `{monid}`. A key with a different spelling
+    (`{n}`, `{mid}`) matches nothing, so the path stays open and the author believes that it is
+    held. An authored line that does nothing tells its reader a false thing.
     """
-    live_addr = {f"{r.product}:{r.method} {r.path}" for r in rows.values()}
-    live_fam = {f"{r.product}:{family(r.path)}" for r in rows.values()}
-    # A held line reaches a row only where a grant could: a held read or tunnel refuses nothing
-    # the engine was not refusing already, and tells its reader it judged something.
-    openable = {r.key for r in rows.values() if r.access == MUTATE and not r.gate and not r.excluded}
-    inert = sorted([k for k in tier["address"] if k not in live_addr]
-                   + [k for k in tier["family"] if k not in live_fam]
-                   + [k for k in tier["held"] if k not in openable])
+    # A held line reaches a row only where a call could run: a held tunnel or gated row refuses nothing
+    # that the engine does not refuse without it, and tells its reader it judged something. A GET can be
+    # held: Proxmox publishes a GET that destroys, and the engine takes a GET for a read.
+    openable = {r.key for r in rows.values() if not r.gate and not r.excluded}
+    inert = sorted(k for k in held if k not in openable)
     if inert:
         raise ProximoError(
-            f"tiers.toml names {len(inert)} key(s) that match no published address: "
+            f"held.toml names {len(inert)} key(s) that match no published path: "
             f"{', '.join(inert[:5])}{' ...' if len(inert) > 5 else ''}. "
             f"Check the placeholder spelling against the table (the vendor says {{node}}, not {{n}})."
         )
 
 
 def refuse_inert_untrusted(rows: dict, record: dict[str, str]) -> None:
-    """A taint line that matches no address, or matches one the engine refuses before any
-    pillar (a HARD `gate`d or excluded row), does nothing and tells the reader it did. Refused.
-    An OPT-IN gated row (the guest-agent lane) is served when the operator opts in, so a taint
+    """A taint line that matches no path does nothing and tells the reader it did. So does a line that
+    matches a path the engine refuses before any pillar (a HARD `gate`d or excluded row). Both are
+    refused. An OPT-IN gated row (the guest-agent lane) is served when the operator opts in, so a taint
     line on one is live, not inert."""
     live = {f"{r.product}:{r.method} {r.path}": r for r in rows.values()}
     inert = sorted(k for k in record if k not in live
@@ -652,30 +535,30 @@ def refuse_inert_untrusted(rows: dict, record: dict[str, str]) -> None:
                    or live[k].excluded)
     if inert:
         raise ProximoError(
-            f"taint.toml names {len(inert)} key(s) that match no address the engine serves: "
+            f"taint.toml names {len(inert)} key(s) that match no path the engine serves: "
             f"{', '.join(inert[:5])}{' ...' if len(inert) > 5 else ''}. "
             f"A gated or tunnelled row is refused before taint is read; a line for it is inert."
         )
 
 
 def refuse_inert_secrets(rows: dict, reads: dict) -> None:
-    """A secret line that names no published address the door serves withholds nothing and would
-    tell the reader it did (a placeholder spelled `{section}` where the vendor says `{profile}`).
-    A line is live on a read the door serves, or on a mutation it may open (a token mint's
-    one-time answer); never on a tunnel or a hard-gated byte stream."""
+    """A secret line that names no published path the door serves withholds nothing and would tell the
+    reader it did. An example is a placeholder spelled `{section}` where the vendor says `{profile}`.
+    A line is live on a read the door serves, or on a mutation it may open (a token mint's one-time
+    answer). It is never live on a tunnel or a hard-gated byte stream."""
     live = {r.key for r in rows.values() if not r.excluded and not r.held
             and ((r.method == "GET" and not r.gate)
                  or (r.access == MUTATE and (not r.gate or r.lane is not None)))}
     inert = sorted(k for k in reads if k not in live)
     if inert:
-        raise ProximoError(f"secrets.toml names {len(inert)} key(s) that match no address the door answers "
+        raise ProximoError(f"secrets.toml names {len(inert)} key(s) that match no path the door answers "
                            f"(a read it serves, or a mutation it may open; never a held, gated or tunnelled one): "
                            f"{', '.join(inert[:5])}{' ...' if len(inert) > 5 else ''}")
 
 
 def refuse_inert_arg_secrets(rows: dict, args: dict) -> None:
-    """An arg-secret line that names no mutating address the door serves fingerprints nothing and
-    tells its reader it did. The address must be a live, non-excluded mutation (gated or not: the
+    """An arg-secret line that names no mutating path the door serves fingerprints nothing and
+    tells its reader it did. The path must be a live, non-excluded mutation (gated or not: the
     guest-agent lane is gated-opt-in and its exec/file-write are exactly these lines)."""
     live = {r.key for r in rows.values() if r.access == MUTATE and not r.excluded}
     inert = sorted(k for k in args if k not in live)
@@ -689,31 +572,21 @@ def build(vendor: list[dict], texts: dict[str, str | None]) -> dict[str, Any]:
     Pure: reads nothing, writes nothing, so a test can plant a record and watch it refuse."""
     rows = [dict(r) for r in vendor]
     for r in rows:   # the map's rule rides verbatim; a hand-edited stage is refused like any record
-        if wrong := apitree.rule_problem(r.get("permissions"), r["product"]):
+        if wrong := api_tree.rule_problem(r.get("permissions"), r["product"]):
             raise ProximoError(f"vendor.json.gz: the rule on {r['product']}:{r['method']} {r['path']}: {wrong}")
     rows += [{**s, "permissions": None, "row": None}   # a shell lane row is Proximo's, not the vendor's: neither
              for s in shell_rows(texts.get("shell.toml"), {(r["product"], r["method"], r["path"]) for r in rows})]
-    tier, taint = tiers(texts.get("tiers.toml")), untrusted(texts.get("taint.toml"))
+    refused, taint = held(texts.get("held.toml")), untrusted(texts.get("taint.toml"))
     reads, args = secrets(texts.get("secrets.toml"))
     public = arg_public(texts.get("secrets.toml"))
     index = {(r["product"], r["method"], r["path"]): r for r in rows}
     safety = nets(texts.get("undo.toml"), index)
     for r in rows:
         addr = f'{r["product"]}:{r["method"]} {r["path"]}'   # Row.key, before the Row exists
-        fam = f'{r["product"]}:{family(r["path"])}'
-        # A family line opens only what a line may open: an ungated mutating address. Without
-        # this, the family's tier was stamped on every read, gated call and tunnel in the
-        # family too; govern() refused those first, but a plan printed "destructive" on a GET.
-        openable = r["access"] == "mutate" and not r["gate"] and not r["excluded"]
-        # A HELD address is judged, not opened: the sentence is what the plan prints, and no
-        # tier is stamped beside it (a family line that reaches it would read as a grant).
-        held = tier["held"].get(addr) if openable else None
+        openable = not r["gate"] and not r["excluded"]        # a GET also: see `refuse_inert_keys`
         r.update(
-            # ADDRESS BEATS FAMILY. A family is the broad judgement; a single address that is
-            # sharper (or safer) than its neighbours gets its own line and wins.
-            tier=None if held else (tier["address"].get(addr) or (tier["family"].get(fam) if openable else None)),
-            why=None if held else (tier["why"].get(addr) or (tier["why"].get(fam) if openable else None)),
-            held=held, untrusted=addr in taint, channel=taint.get(addr), wire=r.get("wire", "http"),
+            held=refused.get(addr) if openable else None,
+            untrusted=addr in taint, channel=taint.get(addr), wire=r.get("wire", "http"),
             secret=merged_secret(reads.get(addr),
                                  reads.get(f'{r["product"]}:GET {r["path"]}') if r["method"] != "GET" else None),
             arg_secrets=args.get(addr, []), arg_public=public.get(addr, []), lane=lane(r),
@@ -722,38 +595,27 @@ def build(vendor: list[dict], texts: dict[str, str | None]) -> dict[str, Any]:
             **reads_of(r, index))
     refuse_bad_net(rows, index)
     made = creates(texts.get("undo.toml"), index)
-    said, seen = notes(texts.get("notes.toml"), index), sight(texts.get("sight.toml"), index)
-    must = one_of(texts.get("args.toml"), index)
-    lifted = raises(texts.get("tiers.toml"), index)
-    asked = consults(texts.get("consult.toml"), index)
+    said = notes(texts.get("notes.toml"), index)
     for r in rows:
         key = f'{r["product"]}:{r["method"]} {r["path"]}'
-        r["creates"] = made.get(key)
+        r["creates"] = key in made
         r["notes"] = said.get(key, [])
-        r["sight"] = seen.get(key)
-        r["one_of"] = must.get(key)
-        r["raises"] = lifted.get(key, [])
-        r["consult"] = asked.get(key)
-        if wrong := apitree.raises_problem(r["raises"], r):
-            raise ProximoError(f"tiers.toml: the raise on {key!r} {wrong}")
-        if r["consult"] is not None and (wrong := apitree.consult_problem(r["consult"], r, index)):
-            raise ProximoError(f"consult.toml: consult line {key!r} {wrong}")
-    judged = {key: engine.row_of(r) for key, r in index.items()}
-    refuse_inert_keys(judged, tier)
+    judged = {key: row_of(r) for key, r in index.items()}
+    refuse_inert_keys(judged, refused)
     refuse_inert_untrusted(judged, taint)
     refuse_inert_secrets(judged, reads)
     refuse_inert_arg_secrets(judged, args)
     refuse_inert_public(judged, public)
     bat, voc = battery(texts.get("diagnose.toml")), vocab(texts.get("vocab.toml"))
     diagnose.compile(bat, {row.key: row for row in judged.values()})   # refuses here, with its words
-    search.compile_vocab(voc)
+    search.compile_vocabulary(voc)
     return {"schema": SCHEMA, "rows": rows, "diagnose": bat, "vocab": voc}
 
 
 def dumps(doc: dict) -> bytes:
     """THE ONE SERIALISATION: sorted keys, no spaces, no mtime in the gzip, so a rebuild's JSON is
     byte-equal. The gzip WRAPPER is not: two zlib builds of the same version deflate differently
-    (Python 3.12's and 3.13's on one box, 2026-10-20), so a comparison reads `inside`, never the gz."""
+    (those of two Python versions on one machine), so a comparison reads `inside`, never the gz."""
     return gzip.compress(json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(), mtime=0)
 
 

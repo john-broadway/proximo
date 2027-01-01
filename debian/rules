@@ -4,17 +4,17 @@ export PYBUILD_NAME=proximo
 # Proximo's runtime deps (mcp, httpx) aren't packaged for Debian, so the package is
 # self-contained: dh-virtualenv bundles a private venv at /opt/venvs/proximo instead of
 # installing to the system site-packages. The dependencies come from the hash-pinned
-# requirements/runtime.txt (--require-hashes --no-deps); the project itself is built to a wheel
-# by the system's hatchling and installed into the venv --no-index --no-deps. See
-# debian/README.Debian for the full rationale.
+# requirements/runtime.txt (--require-hashes --no-deps). The system's hatchling builds the
+# project itself to a wheel. The build installs that wheel into the venv with --no-index
+# --no-deps. See debian/README.Debian for the full rationale.
 #
-# The venv is built against this build host's DEFAULT python3, named exactly (python3.13 on
-# Debian 13), and the binary package depends on that same versioned package, so the venv's
+# The build makes the venv against this build host's DEFAULT python3, named exactly (python3.13
+# on Debian 13). The binary package depends on that same versioned package, so the venv's
 # interpreter link always has its target. A rebuild on a newer Debian follows its default
 # without an edit; a host that lacks that python3.X makes apt refuse the install.
 #
-# --buildsystem=pybuild is kept only for dh_auto_configure's sanity check
-# (validates the tree is pyproject-buildable); the python-virtualenv
+# --buildsystem=pybuild stays only for dh_auto_configure's sanity check,
+# which validates that the tree is pyproject-buildable. The python-virtualenv
 # sequence removes dh_auto_build/install/test/clean outright, since
 # dh_virtualenv (inserted before dh_installinit) does the real build:
 # create venv -> install the locked deps and the wheel into it -> fix shebangs/activate paths.
@@ -33,23 +33,24 @@ PYTHON := /usr/bin/$(PYVER)
 %:
 	dh $@ --with python-virtualenv --buildsystem=pybuild
 
-# --builtin-venv (python3 -m venv) writes a build-tree absolute path into
-# pyvenv.cfg's `command` line and into bin/activate's `export VIRTUAL_ENV=`
-# line (no quotes) -- dh-virtualenv's own fix_activate_path() only matches
-# the classic `virtualenv` tool's quoted activate-script format, so with
-# --builtin-venv that substitution silently no-ops and the build path
-# (e.g. the CI workdir or a throwaway git worktree) leaks into the .deb.
-# Likewise pip/CPython bake the absolute build path into every .pyc's
-# co_filename, and pip's direct_url.json records the local source checkout
-# path of the wheel it was installed from. None of that is fit to ship. Fix by hand
+# --builtin-venv (python3 -m venv) writes a build-tree absolute path into two lines:
+#   - the `command` line of pyvenv.cfg.
+#   - the `export VIRTUAL_ENV=` line of bin/activate, which has no quotes.
+# dh-virtualenv's own fix_activate_path() matches only the quoted
+# activate-script format of the classic `virtualenv` tool. So with
+# --builtin-venv that substitution does nothing and reports nothing. The build path
+# (the CI workdir or a throwaway git worktree, for example) then leaks into the .deb.
+# Likewise pip/CPython write the absolute build path into the co_filename of
+# every .pyc. pip's direct_url.json records the local source checkout
+# path of the wheel that the project is installed from. None of that is fit to ship. Fix by hand
 # after dh_virtualenv runs.
 #
-# The venv's dependencies come from requirements/runtime.txt (the hash-pinned export of
-# uv.lock, the same file the container image and the wheel's SBOM install from), with
-# --require-hashes --no-deps: the package ships exactly the closure the project tested, and a
-# build never takes whatever PyPI serves that day. The project itself is built to a wheel by
-# the system's hatchling (a Build-Depends) and installed --no-index --no-deps, so the second
-# step needs no network and no build backend inside the shipped venv.
+# The venv's dependencies come from requirements/runtime.txt, with --require-hashes --no-deps.
+# That file is the hash-pinned export of uv.lock, the same file the container image and the
+# wheel's SBOM install from. So the package ships exactly the closure the project tested, and a
+# build never takes whatever PyPI serves that day. The system's hatchling (a Build-Depends)
+# builds the project itself to a wheel. The build installs that wheel with --no-index --no-deps,
+# so the second step needs no network and no build backend inside the shipped venv.
 WHEELDIR := $(CURDIR)/debian/.wheel
 
 # The floor is the project's (pyproject requires-python); a host whose default is older
@@ -78,11 +79,11 @@ override_dh_virtualenv:
 	# (and a lintian vcs-control-file flag) in a shipped binary package.
 	rm -f $(DEB_VENV_BUILDDIR)/.gitignore
 	# pip ships inside every venv by default (ensurepip), but nobody should
-	# be installing packages into this frozen production venv at runtime --
+	# install packages into this frozen production venv at runtime. So
 	# drop pip's own console-script wrappers (pip/pip3/pip3.X). Their
 	# shebang points at the venv's own python3, which lintian's interpreter
-	# check doesn't expect to see for a bundled dh-virtualenv package;
-	# removing them also shrinks the attack surface a bit. The pip library
+	# check doesn't expect to see for a bundled dh-virtualenv package.
+	# Removing them also shrinks the attack surface a bit. The pip library
 	# itself stays under site-packages (harmless, and `python3 -m pip` still
 	# works there if anyone ever needs to debug the venv by hand).
 	rm -f $(DEB_VENV_BUILDDIR)/bin/pip $(DEB_VENV_BUILDDIR)/bin/pip3 $(DEB_VENV_BUILDDIR)/bin/pip3.*
@@ -95,7 +96,7 @@ override_dh_gencontrol:
 	dh_gencontrol -- -Vproximo:Python=$(PYVER)
 
 # The bundled wheels (cryptography, pydantic-core, rpds-py, cffi) are PyPI's pre-stripped
-# manylinux binaries with no debug symbols to split out; the -dbgsym package dh_strip would
+# manylinux binaries with no debug symbols to split out. The -dbgsym package dh_strip would
 # make from them is empty and lintian rightly flags it. No -dbgsym package.
 override_dh_strip:
 	dh_strip --no-automatic-dbgsym

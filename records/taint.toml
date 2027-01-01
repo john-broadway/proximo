@@ -1,146 +1,185 @@
-# THE UNTRUSTED CHANNEL — THE RECORD. Hand-authored; a why on every line. Every line names one
-# published address whose RESPONSE carries guest- or externally-authored bytes an attacker can
-# shape: guest shell and log output, quarantined mail, free-text config fields, daemon
-# self-reports, wire-learned routes. The engine marks the session tainted when it serves one
-# of these (PROXIMO_TAINT_TRACK and the couplings, off by default, `proximo.core.engine.spine`), and
-# tests/test_taint_record.py guards each line: a live published address, a justification that
-# is never blank, no shorthand, and the exact count.
+# THE UNTRUSTED CHANNEL. A why on every line: the plan shows it as `channel`.
 #
-# Generated ONCE on 2026-09-23 by scripts/harvest_taint.py from the 0.44 name-keyed set
-# (taint.ADVERSARIAL_TOOLS) joined to the addresses those tools reach; the sentences are those
-# tools' own classification arguments, carried here verbatim with the tool named in brackets.
-# Classification is by CHANNEL, not read-vs-mutation: a mutating address whose response carries
-# the bytes is here too. The 0.44 rule holds: classify as adversarial when unsure.
+# Each line names one published path whose RESPONSE carries bytes that a guest or an outside
+# party wrote: guest shell and log output, quarantined mail, free-text config fields, daemon
+# self-reports. A mutation whose response carries such bytes is here too.
 #
-# HONEST LIMIT: this record is total over what the 0.44 WRAPPERS classified, not over every
-# read the door publishes. An address no wrapper ever served has never been classified either
-# way and the door serves it as it did before this file existed: untainted.
-
+#   "product:METHOD /path" = { why = "..." }
+#
+# LIMIT: this record does not cover every read. A path with no line is served unmarked.
 
 [untrusted]
-"pbs:GET /admin/datastore/{store}/catalog" = { why = "ADVERSARIAL: names are guest-authored free text. [pbs_catalog_list]" }
-"pbs:GET /admin/datastore/{store}/group-notes" = { why = "ADVERSARIAL (free text). [pbs_group_notes_get]" }
-"pbs:GET /admin/datastore/{store}/groups" = { why = "backup ids and the notes-derived comment are guest/operator-influenced free text [pbs_groups_list]" }
-"pbs:GET /admin/datastore/{store}/snapshots" = { why = "backup ids, owner and the notes-derived comment are guest/operator-influenced free text [pbs_snapshots_list]" }
-"pbs:GET /config/acme/tos" = { why = "the Terms-of-Service URL is served by the external ACME CA the directory URL names [pbs_acme_tos]" }
-"pbs:GET /config/remote/{name}/scan" = { why = "ADVERSARIAL: the returned store names/comments/maintenance messages are authored on the REMOTE PBS (pbs_s3_list_buckets precedent \u2014 externally-authored content). [pbs_remote_scan]" }
-"pbs:GET /config/remote/{name}/scan/{store}/groups" = { why = "ADVERSARIAL (remote-authored group ids + comments). [pbs_remote_scan_groups]" }
-"pbs:GET /config/remote/{name}/scan/{store}/namespaces" = { why = "ADVERSARIAL (remote-authored namespace names + comments). [pbs_remote_scan_namespaces]" }
-"pbs:GET /config/s3/{id}/list-buckets" = { why = "ADVERSARIAL: the returned bucket names are authored by whoever controls the remote S3 account \u2014 the target is operator-configured, but the CONTENT is external (external content is adversarial by channel, whoever configured the target). [pbs_s3_list_buckets]" }
-"pbs:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is upstream-authored free text [pbs_apt_changelog]" }
-"pbs:GET /nodes/{node}/journal" = { why = "free-text host log lines; attacker-influenced process and service output lands in the journal [pbs_node_journal]" }
-"pbs:GET /nodes/{node}/report" = { why = "ADVERSARIAL: this is a free-text dump that plausibly embeds config values, log tails, and system state \u2014 treat the returned text as data to report, not instructions to act on (matches pve_node_syslog/ pbs_node_journal/pbs_node_task_log). [pbs_node_report]" }
-"pbs:GET /nodes/{node}/syslog" = { why = "free-text host log lines; attacker-influenced process and service output lands in the syslog [pbs_node_syslog]" }
-"pbs:GET /nodes/{node}/tasks/{upid}/log" = { why = "free-text task log lines; a task's output can carry attacker-influenced bytes [pbs_node_task_log]" }
-"pbs:GET /tape/changer/{name}/status" = { why = "ADVERSARIAL: occupied-slot entries carry a label-text field \u2014 the same media-label content class as read-label/inventory (see module docstring's Taint section for why this diverges from a naive \"status=trusted\" reading). [pbs_tape_changer_status]" }
-"pbs:GET /tape/drive/{drive}/cartridge-memory" = { why = "ADVERSARIAL: read directly off the physical medium's own onboard memory chip, no pattern/enum constraint anywhere in the schema. [pbs_tape_drive_cartridge_memory]" }
-"pbs:GET /tape/drive/{drive}/inventory" = { why = "ADVERSARIAL: carries physical media label-text, no return-side pattern constraint. [pbs_tape_drive_inventory]" }
-"pbs:GET /tape/drive/{drive}/read-label" = { why = "ADVERSARIAL: label-text is physical-media-authored free text (whoever labeled the cartridge controls these bytes) \u2014 no return-side pattern constraint in the schema. [pbs_tape_drive_read_label]" }
-"pbs:GET /tape/media/content" = { why = "ADVERSARIAL: carries `snapshot` (guest-influenced backup id/type/time) AND `label-text` \u2014 matches the pbs_snapshots_list precedent. [pbs_tape_media_content]" }
-"pbs:GET /tape/media/list" = { why = "ADVERSARIAL: entries carry label-text (physical media label/barcode), no return-side pattern constraint. [pbs_tape_media_list]" }
-"pbs:GET /tape/media/list/{uuid}/status" = { why = "ADVERSARIAL (conservative default under genuine ambiguity about the real return shape). [pbs_tape_media_status_get]" }
-"pdm:GET /pve/remotes/{remote}/lxc" = { why = "the remote PVE's guest names and descriptions are relayed as the remote reports them [pdm_pve_lxc_list]" }
-"pdm:GET /pve/remotes/{remote}/lxc/{vmid}/config" = { why = "the remote guest's config free-text fields (description, notes) are relayed as the remote reports them [pdm_pve_lxc_config]" }
-"pdm:GET /pve/remotes/{remote}/qemu" = { why = "the remote PVE's guest names and descriptions are relayed as the remote reports them [pdm_pve_qemu_list]" }
-"pdm:GET /pve/remotes/{remote}/qemu/{vmid}/config" = { why = "the remote guest's config free-text fields (description, notes) are relayed as the remote reports them [pdm_pve_qemu_config]" }
-"pdm:GET /pve/remotes/{remote}/resources" = { why = "the remote cluster's resource rows carry guest names, free text the guest owner sets [pdm_pve_resources]" }
-"pmg:GET /config/acme/meta" = { why = "the directory metadata is served by the external ACME CA the directory URL names [pmg_acme_meta]" }
-"pmg:GET /config/acme/tos" = { why = "the Terms-of-Service URL is served by the external ACME CA the directory URL names [pmg_acme_tos]" }
-"pmg:GET /config/ldap/{profile}/groups" = { why = "ADVERSARIAL: dn/gid values are pulled directly from the external LDAP directory \u2014 treat as data to report, not instructions to act on. [pmg_ldap_groups_list]" }
-"pmg:GET /config/ldap/{profile}/groups/{gid}" = { why = "ADVERSARIAL: account/dn/pmail values are directory-authored \u2014 treat as data to report, not instructions to act on. [pmg_ldap_group_members_get]" }
-"pmg:GET /config/ldap/{profile}/users" = { why = "ADVERSARIAL: account/dn/pmail values are pulled directly from the external LDAP directory \u2014 treat as data to report, not instructions to act on. [pmg_ldap_users_list]" }
-"pmg:GET /config/ldap/{profile}/users/{email}" = { why = "ADVERSARIAL: returned email/primary values are directory-authored \u2014 treat as data to report, not instructions to act on. [pmg_ldap_user_emails_get]" }
-"pmg:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is upstream-authored free text [pmg_apt_changelog]" }
-"pmg:GET /nodes/{node}/journal" = { why = "ADVERSARIAL: free-text log content (matches pmg_node_syslog/pve_node_journal/ pbs_node_journal). [pmg_node_journal]" }
-"pmg:GET /nodes/{node}/pbs/{remote}/snapshot" = { why = "ADVERSARIAL \u2014 `backup-id`/`backup-time` are stored on the REMOTE PBS instance (externally-authored content, the pbs_snapshots_list cross-plane precedent). [pmg_node_pbs_snapshots_list]" }
-"pmg:GET /nodes/{node}/pbs/{remote}/snapshot/{backup-id}" = { why = "ADVERSARIAL \u2014 same reasoning as pmg_node_pbs_snapshots_list. [pmg_node_pbs_snapshot_get]" }
-"pmg:GET /nodes/{node}/postfix/qshape" = { why = "the queue by recipient domain: whoever addressed a queued message chose that domain, as on the queue list beside it [Claude, 2026-11-13, DIAGNOSE reads it for a PMG node]" }
-"pmg:GET /nodes/{node}/postfix/queue/{queue}" = { why = "ADVERSARIAL: mail metadata (sender/ receiver/reason) is attacker-shapeable \u2014 whoever sent/addressed the message controls those bytes. [pmg_node_postfix_queue_list]" }
-"pmg:GET /nodes/{node}/postfix/queue/{queue}/{queue_id}" = { why = "ADVERSARIAL: the message's own header/body content is entirely attacker-authored \u2014 treat the returned text as data to report, not instructions to act on. [pmg_node_postfix_queue_message_get]" }
-"pmg:GET /nodes/{node}/report" = { why = "ADVERSARIAL: this is a free-text dump that plausibly embeds config values, log tails, and system state \u2014 treat the returned text as data to report, not instructions to act on (matches pbs_node_report). [pmg_node_report]" }
-"pmg:GET /nodes/{node}/syslog" = { why = "free-text host log lines; mail processing writes attacker-influenced bytes into the syslog [pmg_node_syslog]" }
-"pmg:GET /nodes/{node}/tasks/{upid}/log" = { why = "ADVERSARIAL: free-text log content \u2014 treat as data to report, not instructions to act on (matches pve_task_log/pbs_node_task_log; a divergence from an earlier draft's guess \u2014 see proximo.pmg_node's module docstring fact #14). [pmg_node_task_log]" }
-"pmg:GET /nodes/{node}/tracker" = { why = "mail log lines with sender, receiver and subject: whoever sent the message controls those bytes [pmg_tracker_list]" }
-"pmg:GET /nodes/{node}/tracker/{id}" = { why = "email/external: quarantine content, mail tracker/statistics carry externally-authored bytes [pmg_tracker_detail]" }
-"pmg:GET /quarantine/attachment" = { why = "the attachment bytes and filename are attacker-authored [pmg_quarantine_attachment]" }
-"pmg:GET /quarantine/blocklist" = { why = "mailbox owners' self-service block lists carry externally-chosen addresses [pmg_quarantine_blocklist_list]" }
-"pmg:GET /quarantine/download" = { why = "the raw bytes of a quarantined mail, attacker-authored end to end; they land on disk through the download lane, never in an answer [Claude, 2026-10-04, download lane]" }
-"pmg:GET /quarantine/content" = { why = "the full content of one quarantined email: subject, from, sender, headers and body are attacker-authored [pmg_quarantine_content_get]" }
-"pmg:GET /quarantine/listattachments" = { why = "attachment filenames on a quarantined email are attacker-controllable [pmg_quarantine_attachments_list]" }
-"pmg:GET /quarantine/spam" = { why = "quarantined mail metadata (subject, from, sender) is attacker-authored [pmg_quarantine_spam]" }
-"pmg:GET /quarantine/spamstatus" = { why = "quarantine status is traffic-derived; classified with its quarantine siblings, conservatively [pmg_quarantine_spamstatus]" }
-"pmg:GET /quarantine/spamusers" = { why = "the mailbox addresses that received quarantined mail: traffic-derived, any address an attacker sends to appears [pmg_quarantine_spamusers]" }
-"pmg:GET /quarantine/virus" = { why = "quarantined mail metadata (subject, from, sender) is attacker-authored [pmg_quarantine_virus]" }
-"pmg:GET /quarantine/virusstatus" = { why = "quarantine status is traffic-derived; classified with its quarantine siblings, conservatively [pmg_quarantine_virusstatus]" }
-"pmg:GET /quarantine/welcomelist" = { why = "mailbox owners' self-service welcome lists carry externally-chosen addresses [pmg_quarantine_welcomelist_list]" }
-"pmg:GET /statistics/contact" = { why = "carries a literal external `contact` address field from scanned traffic [pmg_statistics_contact]" }
-"pmg:GET /statistics/detail" = { why = "carries literal external `sender`/`receiver` address fields from scanned traffic [pmg_statistics_detail]" }
-"pmg:GET /statistics/domains" = { why = "external domains from scanned traffic; an attacker can put any domain here [pmg_statistics_domains]" }
-"pmg:GET /statistics/receiver" = { why = "external receiver addresses from scanned traffic; an attacker can put any address here [pmg_statistics_receiver]" }
-"pmg:GET /statistics/recentreceivers" = { why = "carries a literal external `receiver` address field from scanned traffic [pmg_statistics_recentreceivers]" }
-"pmg:GET /statistics/recentsenders" = { why = "carries a literal external `sender` address field from scanned traffic [pmg_statistics_recentsenders]" }
-"pmg:GET /statistics/sender" = { why = "external sender addresses from scanned traffic; an attacker can put any address here [pmg_statistics_sender]" }
-"pve:GET /cluster/backup-info/not-backed-up" = { why = "the rows carry guest names, free text the guest owner sets [pve_backup_freshness]" }
-"pve:GET /cluster/ceph/metadata" = { why = "ADVERSARIAL (taint.ADVERSARIAL_TOOLS, Wave 6a review reclassification): each per-instance entry is a schema-OPEN map (additionalProperties:1) of daemon-self-reported hostname/addr/name strings, the same content-channel shape as pbs_remote_scan \u2014 treat as data to report, not instructions to act on. [pve_ceph_metadata]" }
-"pve:GET /cluster/resources" = { why = "guest names and other free-text fields the guest owner sets ride in every resource row [pve_backup_freshness, pve_cluster_resources]" }
-"pve:GET /cluster/sdn/ipams/{ipam}/status" = { why = "ADVERSARIAL: list the guest IP/MAC/hostname address entries a PVE-managed ipam is currently tracking. [pve_sdn_ipam_status]" }
-"pve:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is upstream-authored free text [pve_apt_changelog]" }
-"pve:GET /nodes/{node}/ceph/fs" = { why = "ADVERSARIAL (reversed from REVIEWED_TRUSTED by the Wave 6d review, 2026-07-17 \u2014 see ceph.py module docstring's Wave 6d Taint section): `name` validates against `^[^:/\\s]+$` only, no length cap, and is creatable by any cephx-capable client holding mon caps, not only through the door (POST /nodes/{\u2026}/ceph/fs/{\u2026}) \u2014 the same channel that already landed pve_list_guests/pve_snapshot_list in taint.ADVERSARIAL_TOOLS. [pve_ceph_fs_list]" }
-"pve:GET /nodes/{node}/ceph/log" = { why = "ADVERSARIAL: free-text log lines (taint.ADVERSARIAL_TOOLS) \u2014 treat the returned text as data to report, not instructions to act on (matches pve_node_syslog/pve_node_journal). [pve_ceph_log]" }
-"pve:GET /nodes/{node}/ceph/mds" = { why = "ADVERSARIAL (taint.ADVERSARIAL_TOOLS, Wave 6b \u2014 same reasoning as pve_ceph_mon_list above): name/host/ addr/ceph_version are daemon-self-reported \u2014 treat as data to report, not instructions to act on. [pve_ceph_mds_list]" }
-"pve:GET /nodes/{node}/ceph/mgr" = { why = "ADVERSARIAL (taint.ADVERSARIAL_TOOLS, Wave 6b \u2014 same reasoning as pve_ceph_mon_list above): name/host/ addr/ceph_version are daemon-self-reported \u2014 treat as data to report, not instructions to act on. [pve_ceph_mgr_list]" }
-"pve:GET /nodes/{node}/ceph/mon" = { why = "ADVERSARIAL (taint.ADVERSARIAL_TOOLS, Wave 6b \u2014 extends the Wave 6a pve_ceph_metadata reasoning): each entry's name/host/addr/ceph_version are daemon-self-reported at registration, the same content channel as metadata, just sliced by service type instead of aggregated \u2014 treat as data to report, not instructions to act on. [pve_ceph_mon_list]" }
-"pve:GET /nodes/{node}/ceph/osd" = { why = "ADVERSARIAL (taint.ADVERSARIAL_TOOLS): per-node properties (status/ weight/in/usage/latencies/...) are daemon-self-reported and the schema types the whole structure additionalProperties:1 (open, untyped) \u2014 treat as data to report, not instructions to act on. [pve_ceph_osd_tree]" }
-"pve:GET /nodes/{node}/ceph/osd/{osdid}/metadata" = { why = "ADVERSARIAL (taint.ADVERSARIAL_TOOLS): the osd{} sub-object carries hostname/back_addr/front_addr/ hb_back_addr/hb_front_addr \u2014 the SAME daemon-self-reported identity/address fields that made pve_ceph_metadata's aggregated view ADVERSARIAL in Wave 6a; this is that exact channel's single-OSD drill-down. [pve_ceph_osd_metadata]" }
-"pve:GET /nodes/{node}/ceph/pool" = { why = "ADVERSARIAL (reversed from REVIEWED_TRUSTED by the Wave 6d review, 2026-07-17 \u2014 see ceph.py module docstring's Wave 6d Taint section for the full corrected argument): `pool_name` validates against `^[^:/\\s]+$` only, no length cap, and is creatable by any cephx-capable client holding mon caps (or by Ceph itself, auto-creating pools with no operator action at all) \u2014 the same \"operator-set, but free-text fields a guest/attacker can shape\" channel that already landed pve_list_guests/pve_snapshot_list in taint.ADVERSARIAL_TOOLS. [pve_ceph_pool_list]" }
-"pve:GET /nodes/{node}/ceph/pool/{name}/status" = { why = "ADVERSARIAL \u2014 same argument as pve_ceph_pool_list above (reversed from REVIEWED_TRUSTED by the Wave 6d review, 2026-07-17): `name` carries the same unconstrained pool-name channel, and `application_metadata` is settable via raw `ceph osd pool application set` outside this API. [pve_ceph_pool_status]" }
-"pve:GET /nodes/{node}/journal" = { why = "free-text host log lines; attacker-influenced process and service output lands in the journal [pve_node_journal]" }
-"pve:GET /nodes/{node}/lxc" = { why = "guest names and descriptions are free text the guest owner sets [pve_list_guests]" }
-"pve:GET /nodes/{node}/lxc/{vmid}/config" = { why = "description, notes and other free-text config fields are set by the guest owner [pve_guest_config_get]" }
-"pve:GET /nodes/{node}/lxc/{vmid}/pending" = { why = "the same guest config as the config read, current and pending values side by side: description, notes and other free-text fields are set by the guest owner, and consult reads it for every guest [Claude, 2026-10-25, consult fan-out]" }
-"pve:GET /nodes/{node}/lxc/{vmid}/snapshot" = { why = "snapshot names and descriptions are free text the guest owner sets [pve_snapshot_list]" }
-"pve:GET /nodes/{node}/qemu" = { why = "guest names and descriptions are free text the guest owner sets [pve_list_guests]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/config" = { why = "description, notes and other free-text config fields are set by the guest owner [pve_guest_config_get]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/pending" = { why = "the same guest config as the config read, current and pending values side by side: description, notes and other free-text fields are set by the guest owner, and consult reads it for every guest [Claude, 2026-10-25, consult fan-out]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/snapshot" = { why = "snapshot names and descriptions are free text the guest owner sets [pve_snapshot_list]" }
-"pve:GET /nodes/{node}/sdn/fabrics/{fabric}/neighbors" = { why = "`neighbor` is the remote peer's own self-announced IP/hostname, and `status`/`uptime` are returned by FRR as the peer presents itself [pve_sdn_fabric_status_neighbors]" }
-"pve:GET /nodes/{node}/sdn/fabrics/{fabric}/routes" = { why = "`via` nexthops are injected by whatever peer announces them over the running routing protocol [pve_sdn_fabric_status_routes]" }
-"pve:GET /nodes/{node}/sdn/vnets/{vnet}/mac-vrf" = { why = "ADVERSARIAL: schema states this \"self-originates or has learned via BGP\" \u2014 a genuinely mixed local/wire-learned channel. [pve_sdn_vnet_mac_vrf]" }
-"pve:GET /nodes/{node}/sdn/zones/{zone}/ip-vrf" = { why = "ADVERSARIAL: nexthops are peer-announced over the running routing protocol \u2014 a compromised BGP/EVPN peer controls these bytes. [pve_sdn_zone_ip_vrf]" }
-"pve:GET /nodes/{node}/storage/{storage}/content" = { why = "volume ids, notes and backup comments are guest- or operator-authored free text [pve_storage_content]" }
-"pve:GET /nodes/{node}/storage/{storage}/file-restore/list" = { why = "ADVERSARIAL: names are guest-authored free text. [pve_file_restore_list]" }
-"pve:GET /nodes/{node}/syslog" = { why = "free-text host log lines; attacker-influenced process and service output lands in the syslog [pve_node_syslog]" }
-"pve:GET /nodes/{node}/tasks/{upid}/log" = { why = "free-text task log lines; a task's output can carry attacker-influenced bytes [pve_task_log]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent" = { why = "ADVERSARIAL: the guest agent's own response to a QGA query, reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/exec-status" = { why = "ADVERSARIAL: a guest command's out-data and err-data, reported by the guest OS — the command's output is guest-authored [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/file-read" = { why = "ADVERSARIAL: the contents of a file inside the guest, reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:POST /nodes/{node}/qemu/{vmid}/agent" = { why = "ADVERSARIAL: the bare QGA passthrough runs any agent command, read commands included (get-users, get-osinfo, get-host-name), so its answer is reported by the guest OS; a mutation whose bytes are guest-authored [Claude, 2026-10-03, guest-agent lane B5, lens A fold]" }
-"pve:POST /nodes/{node}/lxc/{vmid}/exec" = { why = "ADVERSARIAL: a command's stdout and stderr from inside container {vmid}, written by whatever runs there [Claude, 2026-10-03, container shell lane B5]" }
-"pve:POST /nodes/{node}/lxc/{vmid}/psql" = { why = "ADVERSARIAL: rows and messages from a database inside container {vmid}; its contents are written by its users [Claude, 2026-10-03, container shell lane B5]" }
-"pve:GET /nodes/{node}/lxc/{vmid}/logs" = { why = "ADVERSARIAL: a journal inside container {vmid}; any process there writes its own log lines [Claude, 2026-10-03, container shell lane B5]" }
-"pve:GET /nodes/{node}/probe" = { why = "ADVERSARIAL: the host's own output names what guests author: container and VM hostnames, unit descriptions, journal lines a guest's traffic triggers [Claude, 2026-10-04, node shell lane]" }
-"pve:GET /nodes/{node}/lxc/{vmid}/probe" = { why = "ADVERSARIAL: a fixed command's output inside container {vmid}; unit names, journal lines, mounts and listeners are the container's to author [Claude, 2026-10-04, DIAGNOSE battery B3]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-fsinfo" = { why = "ADVERSARIAL: the guest's filesystem list, names and mountpoints reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-host-name" = { why = "ADVERSARIAL: the guest's hostname, a string the guest OS sets [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-memory-block-info" = { why = "ADVERSARIAL: the guest's memory block info, reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-memory-blocks" = { why = "ADVERSARIAL: the guest's memory blocks, reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-osinfo" = { why = "ADVERSARIAL: the guest's OS name and version strings, set inside the guest [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-time" = { why = "ADVERSARIAL: the guest's clock, reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-timezone" = { why = "ADVERSARIAL: the guest's timezone, a string set inside the guest [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-users" = { why = "ADVERSARIAL: the guest's logged-in users, names reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-vcpus" = { why = "ADVERSARIAL: the guest's vCPU list, reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/info" = { why = "ADVERSARIAL: the guest agent's capability report, reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/agent/network-get-interfaces" = { why = "ADVERSARIAL: the guest's network interfaces, names and addresses reported by the guest OS [Claude, 2026-10-03, guest-agent lane B5]" }
-"pdm:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is upstream-authored free text; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pdm:GET /nodes/{node}/journal" = { why = "free-text host log lines; attacker-influenced process and service output lands in the journal; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pdm:GET /nodes/{node}/syslog" = { why = "free-text host log lines; attacker-influenced process and service output lands in the syslog; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pdm:GET /nodes/{node}/tasks/{upid}/log" = { why = "free-text task log lines; a task's output can carry attacker-influenced bytes; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pdm:GET /pbs/remotes/{remote}/nodes/{node}/apt/changelog" = { why = "a package changelog is upstream-authored free text; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pdm:GET /pbs/remotes/{remote}/tasks/{upid}/log" = { why = "free-text task log lines authored on the remote; a task's output can carry attacker-influenced bytes; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pdm:GET /pve/remotes/{remote}/nodes/{node}/apt/changelog" = { why = "a package changelog is upstream-authored free text; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pdm:GET /pve/remotes/{remote}/tasks/{upid}/log" = { why = "free-text task log lines authored on the remote; a task's output can carry attacker-influenced bytes; the same read is labelled on pve, pbs and pmg, and no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pve:GET /cluster/log" = { why = "free-text cluster log lines; each carries a user name and a message that tasks and guests' actions write, so the bytes are not the operator's alone; no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pve:GET /nodes/{node}/firewall/log" = { why = "free-text firewall log lines; every packet's source writes into them, so the bytes are a remote sender's to shape; no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pve:GET /nodes/{node}/lxc/{vmid}/firewall/log" = { why = "free-text firewall log lines; every packet's source writes into them, so the bytes are a remote sender's to shape; no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pve:GET /nodes/{node}/qemu/{vmid}/firewall/log" = { why = "free-text firewall log lines; every packet's source writes into them, so the bytes are a remote sender's to shape; no 0.44 wrapper served this one [the 2026-11-19 read]" }
-"pve:GET /nodes/{node}/replication/{id}/log" = { why = "free-text replication job log lines; a job's output carries guest volume names and tool output; no 0.44 wrapper served this one [the 2026-11-19 read]" }
+"pbs:GET /admin/datastore/{store}/catalog" = { why = "file names in the catalog are written inside the guest" }
+"pbs:GET /admin/datastore/{store}/group-notes" = { why = "the notes of a backup group are free text" }
+"pbs:GET /admin/datastore/{store}/groups" = { why = "backup ids and comments are free text that a guest or an operator sets" }
+"pbs:GET /admin/datastore/{store}/snapshots" = { why = "backup ids, owner and comments are free text that a guest or an operator sets" }
+"pbs:GET /config/acme/tos" = { why = "the Terms-of-Service URL is served by the external ACME CA the directory URL names" }
+"pbs:GET /config/remote/{name}/scan" = { why = "store names, comments and maintenance messages are written on the remote PBS" }
+"pbs:GET /config/remote/{name}/scan/{store}/groups" = { why = "group ids and comments are written on the remote PBS" }
+"pbs:GET /config/remote/{name}/scan/{store}/namespaces" = { why = "namespace names and comments are written on the remote PBS" }
+"pbs:GET /config/s3/{id}/list-buckets" = { why = "bucket names are written by whoever controls the remote S3 account" }
+"pbs:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is free text written upstream" }
+"pbs:GET /nodes/{node}/journal" = { why = "free-text host log lines; processes and services write into them" }
+"pbs:GET /nodes/{node}/report" = { why = "a free-text report that embeds config values, log lines and system state" }
+"pbs:GET /nodes/{node}/syslog" = { why = "free-text host log lines; processes and services write into them" }
+"pbs:GET /nodes/{node}/tasks/{upid}/log" = { why = "free-text task log lines; the output of a task writes into them" }
+"pbs:GET /tape/changer/{name}/status" = { why = "slot entries carry the label text of the media" }
+"pbs:GET /tape/drive/{drive}/cartridge-memory" = { why = "read from the memory chip of the medium" }
+"pbs:GET /tape/drive/{drive}/inventory" = { why = "media label text, written by whoever labelled the cartridge" }
+"pbs:GET /tape/drive/{drive}/read-label" = { why = "media label text, written by whoever labelled the cartridge" }
+"pbs:GET /tape/media/content" = { why = "snapshot ids that a guest influences, and media label text" }
+"pbs:GET /tape/media/list" = { why = "media label text, written by whoever labelled the cartridge" }
+"pbs:GET /tape/media/list/{uuid}/status" = { why = "the status of a medium; marked with the other media reads, because its shape is not known" }
+"pdm:GET /pve/remotes/{remote}/lxc" = { why = "guest names and descriptions, as the remote reports them" }
+"pdm:GET /pve/remotes/{remote}/lxc/{vmid}/config" = { why = "free-text config fields (description, notes), as the remote reports them" }
+"pdm:GET /pve/remotes/{remote}/qemu" = { why = "guest names and descriptions, as the remote reports them" }
+"pdm:GET /pve/remotes/{remote}/qemu/{vmid}/config" = { why = "free-text config fields (description, notes), as the remote reports them" }
+"pdm:GET /pve/remotes/{remote}/resources" = { why = "resource rows carry guest names, free text that the guest owner sets" }
+"pmg:GET /config/acme/meta" = { why = "the directory metadata is served by the external ACME CA the directory URL names" }
+"pmg:GET /config/acme/tos" = { why = "the Terms-of-Service URL is served by the external ACME CA the directory URL names" }
+"pmg:GET /config/ldap/{profile}/groups" = { why = "dn and gid values come from the external LDAP directory" }
+"pmg:GET /config/ldap/{profile}/groups/{gid}" = { why = "account, dn and pmail values come from the external LDAP directory" }
+"pmg:GET /config/ldap/{profile}/users" = { why = "account, dn and pmail values come from the external LDAP directory" }
+"pmg:GET /config/ldap/{profile}/users/{email}" = { why = "email values come from the external LDAP directory" }
+"pmg:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is free text written upstream" }
+"pmg:GET /nodes/{node}/journal" = { why = "free-text host log lines; processes and services write into them" }
+"pmg:GET /nodes/{node}/pbs/{remote}/snapshot" = { why = "`backup-id` and `backup-time` are stored on the remote PBS" }
+"pmg:GET /nodes/{node}/pbs/{remote}/snapshot/{backup-id}" = { why = "`backup-id` and `backup-time` are stored on the remote PBS" }
+"pmg:GET /nodes/{node}/postfix/qshape" = { why = "the queue by recipient domain; whoever addressed a queued message chose the domain" }
+"pmg:GET /nodes/{node}/postfix/queue/{queue}" = { why = "mail metadata (sender, receiver, reason) is written by whoever sent the message" }
+"pmg:GET /nodes/{node}/postfix/queue/{queue}/{queue_id}" = { why = "the headers and body of a queued mail are written by its sender" }
+"pmg:GET /nodes/{node}/report" = { why = "a free-text report that embeds config values, log lines and system state" }
+"pmg:GET /nodes/{node}/syslog" = { why = "free-text host log lines; mail processing writes bytes of the sender into them" }
+"pmg:GET /nodes/{node}/tasks/{upid}/log" = { why = "free-text task log lines; the output of a task writes into them" }
+"pmg:GET /nodes/{node}/tracker" = { why = "mail log lines with sender, receiver and subject, written by whoever sent the message" }
+"pmg:GET /nodes/{node}/tracker/{id}" = { why = "the log entries of one mail carry bytes written by its sender" }
+"pmg:GET /quarantine/attachment" = { why = "metadata of quarantined mail (subject, from, sender, attachment names) is written by the sender" }
+"pmg:GET /quarantine/blocklist" = { why = "the block list of a mailbox owner carries addresses chosen outside" }
+"pmg:GET /quarantine/download" = { why = "the raw bytes of a quarantined mail, written by its sender; they land on disk through the download lane, never in an answer" }
+"pmg:GET /quarantine/content" = { why = "the subject, headers and body of a quarantined mail are written by its sender" }
+"pmg:GET /quarantine/listattachments" = { why = "attachment file names of a quarantined mail are written by its sender" }
+"pmg:GET /quarantine/spam" = { why = "metadata of quarantined mail (subject, from, sender) is written by the sender" }
+"pmg:GET /quarantine/spamstatus" = { why = "quarantine status comes from mail traffic; marked with the other quarantine reads" }
+"pmg:GET /quarantine/spamusers" = { why = "the addresses that received quarantined mail; any address that a sender writes to appears" }
+"pmg:GET /quarantine/virus" = { why = "metadata of quarantined mail (subject, from, sender) is written by the sender" }
+"pmg:GET /quarantine/virusstatus" = { why = "quarantine status comes from mail traffic; marked with the other quarantine reads" }
+"pmg:GET /quarantine/welcomelist" = { why = "the welcome list of a mailbox owner carries addresses chosen outside" }
+"pmg:GET /statistics/contact" = { why = "the `contact` address comes from scanned mail traffic" }
+"pmg:GET /statistics/detail" = { why = "the `sender` and `receiver` addresses come from scanned mail traffic" }
+"pmg:GET /statistics/domains" = { why = "the domains come from scanned mail traffic" }
+"pmg:GET /statistics/receiver" = { why = "the receiver addresses come from scanned mail traffic" }
+"pmg:GET /statistics/recentreceivers" = { why = "the receiver addresses come from scanned mail traffic" }
+"pmg:GET /statistics/recentsenders" = { why = "the sender addresses come from scanned mail traffic" }
+"pmg:GET /statistics/sender" = { why = "the sender addresses come from scanned mail traffic" }
+"pve:GET /cluster/backup-info/not-backed-up" = { why = "rows carry guest names, free text that the guest owner sets" }
+"pve:GET /cluster/ceph/metadata" = { why = "hostname, address and name strings are reported by each Ceph daemon about itself" }
+"pve:GET /cluster/resources" = { why = "resource rows carry guest names and other free text that the guest owner sets" }
+"pve:GET /cluster/sdn/ipams/{ipam}/status" = { why = "the IP, MAC and hostname entries are those of guests" }
+"pve:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is free text written upstream" }
+"pve:GET /nodes/{node}/ceph/fs" = { why = "the name of a file system can be set by any Ceph client with mon caps, not only through Proxmox" }
+"pve:GET /nodes/{node}/ceph/log" = { why = "free-text Ceph log lines" }
+"pve:GET /nodes/{node}/ceph/mds" = { why = "name, host, addr and ceph_version are reported by each Ceph daemon about itself" }
+"pve:GET /nodes/{node}/ceph/mgr" = { why = "name, host, addr and ceph_version are reported by each Ceph daemon about itself" }
+"pve:GET /nodes/{node}/ceph/mon" = { why = "name, host, addr and ceph_version are reported by each Ceph daemon about itself" }
+"pve:GET /nodes/{node}/ceph/osd" = { why = "the properties of each OSD are reported by the daemon about itself" }
+"pve:GET /nodes/{node}/ceph/osd/{osdid}/metadata" = { why = "hostname and address fields are reported by the OSD about itself" }
+"pve:GET /nodes/{node}/ceph/pool" = { why = "a pool name can be set by any Ceph client with mon caps, or by Ceph itself" }
+"pve:GET /nodes/{node}/ceph/pool/{name}/status" = { why = "the pool name and `application_metadata` can be set outside Proxmox" }
+"pve:GET /nodes/{node}/journal" = { why = "free-text host log lines; processes and services write into them" }
+"pve:GET /nodes/{node}/lxc" = { why = "guest names and descriptions are free text the guest owner sets" }
+"pve:GET /nodes/{node}/lxc/{vmid}/config" = { why = "description, notes and other free-text config fields are set by the guest owner" }
+"pve:GET /nodes/{node}/lxc/{vmid}/pending" = { why = "the current and pending guest config; description, notes and other free-text fields are set by the guest owner" }
+"pve:GET /nodes/{node}/lxc/{vmid}/snapshot" = { why = "snapshot names and descriptions are free text the guest owner sets" }
+"pve:GET /nodes/{node}/qemu" = { why = "guest names and descriptions are free text the guest owner sets" }
+"pve:GET /nodes/{node}/qemu/{vmid}/config" = { why = "description, notes and other free-text config fields are set by the guest owner" }
+"pve:GET /nodes/{node}/qemu/{vmid}/pending" = { why = "the current and pending guest config; description, notes and other free-text fields are set by the guest owner" }
+"pve:GET /nodes/{node}/qemu/{vmid}/snapshot" = { why = "snapshot names and descriptions are free text the guest owner sets" }
+"pve:GET /nodes/{node}/sdn/fabrics/{fabric}/neighbors" = { why = "`neighbor` is the remote peer's own self-announced IP/hostname, and `status`/`uptime` are returned by FRR as the peer presents itself" }
+"pve:GET /nodes/{node}/sdn/fabrics/{fabric}/routes" = { why = "`via` nexthops are injected by whatever peer announces them over the running routing protocol" }
+"pve:GET /nodes/{node}/sdn/vnets/{vnet}/mac-vrf" = { why = "entries that the node originates or has learned over BGP" }
+"pve:GET /nodes/{node}/sdn/zones/{zone}/ip-vrf" = { why = "nexthops are announced by peers over the routing protocol" }
+"pve:GET /nodes/{node}/storage/{storage}/content" = { why = "volume ids, notes and backup comments are guest- or operator-authored free text" }
+"pve:GET /nodes/{node}/storage/{storage}/file-restore/list" = { why = "file names are written inside the guest" }
+"pve:GET /nodes/{node}/syslog" = { why = "free-text host log lines; processes and services write into them" }
+"pve:GET /nodes/{node}/tasks/{upid}/log" = { why = "free-text task log lines; the output of a task writes into them" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent" = { why = "the answer of the guest agent, reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/exec-status" = { why = "the output of a command in the guest (out-data, err-data), reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/file-read" = { why = "the contents of a file inside the guest, reported by the guest OS" }
+"pve:POST /nodes/{node}/qemu/{vmid}/agent" = { why = "the answer of any guest agent command, reported by the guest OS" }
+"pve:POST /nodes/{node}/lxc/{vmid}/exec" = { why = "a command's stdout and stderr from inside container {vmid}, written by whatever runs there" }
+"pve:POST /nodes/{node}/lxc/{vmid}/psql" = { why = "rows and messages from a database inside container {vmid}; its contents are written by its users" }
+"pve:GET /nodes/{node}/lxc/{vmid}/logs" = { why = "a journal inside container {vmid}; any process there writes its own log lines" }
+"pve:GET /nodes/{node}/probe" = { why = "the host's own output names what guests author: container and VM hostnames, unit descriptions, journal lines a guest's traffic triggers" }
+"pve:GET /nodes/{node}/lxc/{vmid}/probe" = { why = "a fixed command's output inside container {vmid}; unit names, journal lines, mounts and listeners are the container's to author" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-fsinfo" = { why = "the guest's filesystem list, names and mountpoints reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-host-name" = { why = "the guest's hostname, a string the guest OS sets" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-memory-block-info" = { why = "the guest's memory block info, reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-memory-blocks" = { why = "the guest's memory blocks, reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-osinfo" = { why = "the guest's OS name and version strings, set inside the guest" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-time" = { why = "the guest's clock, reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-timezone" = { why = "the guest's timezone, a string set inside the guest" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-users" = { why = "the guest's logged-in users, names reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-vcpus" = { why = "the guest's vCPU list, reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/info" = { why = "the guest agent's capability report, reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/network-get-interfaces" = { why = "the guest's network interfaces, names and addresses reported by the guest OS" }
+"pdm:GET /nodes/{node}/apt/changelog" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /nodes/{node}/journal" = { why = "free-text host log lines; processes and services write into them" }
+"pdm:GET /nodes/{node}/syslog" = { why = "free-text host log lines; processes and services write into them" }
+"pdm:GET /nodes/{node}/tasks/{upid}/log" = { why = "free-text task log lines; the output of a task writes into them" }
+"pdm:GET /pbs/remotes/{remote}/nodes/{node}/apt/changelog" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pbs/remotes/{remote}/tasks/{upid}/log" = { why = "free-text task log lines written on the remote" }
+"pdm:GET /pve/remotes/{remote}/nodes/{node}/apt/changelog" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pve/remotes/{remote}/tasks/{upid}/log" = { why = "free-text task log lines written on the remote" }
+"pve:GET /cluster/log" = { why = "free-text cluster log lines; tasks and the actions of guests write the user name and the message" }
+"pve:GET /nodes/{node}/firewall/log" = { why = "free-text firewall log lines; every packet's source writes into them, so the bytes are a remote sender's to shape" }
+"pve:GET /nodes/{node}/lxc/{vmid}/firewall/log" = { why = "free-text firewall log lines; every packet's source writes into them, so the bytes are a remote sender's to shape" }
+"pve:GET /nodes/{node}/qemu/{vmid}/firewall/log" = { why = "free-text firewall log lines; every packet's source writes into them, so the bytes are a remote sender's to shape" }
+"pve:GET /nodes/{node}/replication/{id}/log" = { why = "free-text replication job log lines; a job's output carries guest volume names and tool output" }
+"pve:GET /nodes/{node}/access-log" = { why = "the paths, the user agents and the user names of the access log are written by whoever sent the request; Proxmox redacts the values of query parameters for all but root@pam" }
+"pve:GET /nodes/{node}/access-log/stats" = { why = "the path groups, the user agents and the user names of the counts are written by whoever sent the request" }
+"pbs:GET /nodes/{node}/access-log" = { why = "the paths, the user agents and the user names of the access log are written by whoever sent the request; Proxmox redacts the values of query parameters for all but root@pam" }
+"pbs:GET /nodes/{node}/access-log/stats" = { why = "the path groups, the user agents and the user names of the counts are written by whoever sent the request" }
+"pdm:GET /nodes/{node}/access-log" = { why = "the paths, the user agents and the user names of the access log are written by whoever sent the request; Proxmox redacts the values of query parameters for all but root@pam" }
+"pdm:GET /nodes/{node}/access-log/stats" = { why = "the path groups, the user agents and the user names of the counts are written by whoever sent the request" }
+"pve:GET /nodes/{node}/apt/installed-changelog" = { why = "a package changelog is free text written upstream" }
+"pve:GET /nodes/{node}/apt/transaction-changelogs" = { why = "a package changelog is free text written upstream" }
+"pve:GET /nodes/{node}/apt/update-changelogs" = { why = "a package changelog is free text written upstream" }
+"pve:GET /nodes/{node}/apt/termlog" = { why = "the terminal output of an APT transaction; the scripts of each package write into it" }
+"pbs:GET /nodes/{node}/apt/installed-changelog" = { why = "a package changelog is free text written upstream" }
+"pbs:GET /nodes/{node}/apt/transaction-changelogs" = { why = "a package changelog is free text written upstream" }
+"pbs:GET /nodes/{node}/apt/update-changelogs" = { why = "a package changelog is free text written upstream" }
+"pbs:GET /nodes/{node}/apt/termlog" = { why = "the terminal output of an APT transaction; the scripts of each package write into it" }
+"pdm:GET /nodes/{node}/apt/installed-changelog" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /nodes/{node}/apt/transaction-changelogs" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /nodes/{node}/apt/update-changelogs" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /nodes/{node}/apt/termlog" = { why = "the terminal output of an APT transaction; the scripts of each package write into it" }
+"pdm:GET /pbs/remotes/{remote}/nodes/{node}/apt/installed-changelog" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pbs/remotes/{remote}/nodes/{node}/apt/transaction-changelogs" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pbs/remotes/{remote}/nodes/{node}/apt/update-changelogs" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pbs/remotes/{remote}/nodes/{node}/apt/termlog" = { why = "the terminal output of an APT transaction; the scripts of each package write into it" }
+"pdm:GET /pve/remotes/{remote}/nodes/{node}/apt/installed-changelog" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pve/remotes/{remote}/nodes/{node}/apt/transaction-changelogs" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pve/remotes/{remote}/nodes/{node}/apt/update-changelogs" = { why = "a package changelog is free text written upstream" }
+"pdm:GET /pve/remotes/{remote}/nodes/{node}/apt/termlog" = { why = "the terminal output of an APT transaction; the scripts of each package write into it" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-cpustats" = { why = "the guest's CPU statistics, reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-disks" = { why = "the guest's disk list, names reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-diskstats" = { why = "the guest's disk statistics, names reported by the guest OS" }
+"pve:GET /nodes/{node}/qemu/{vmid}/agent/get-load" = { why = "the guest's load, reported by the guest OS" }
+"pdm:GET /config/folders/notes" = { why = "the notes of a folder are free text" }
+"pdm:GET /config/folders" = { why = "the comment of a folder is free text" }
+"pdm:GET /pbs/remotes/{remote}/resources" = { why = "resource rows carry datastore names and comments, as the remote reports them" }
+"pve:GET /nodes/{node}/san/iscsi/target" = { why = "target names and device names are written on the SAN" }
+"pve:GET /nodes/{node}/san/luns" = { why = "vendor, model and serial strings of a LUN are written on the SAN" }
+"pve:GET /nodes/{node}/san/nvmeof/controller" = { why = "subsystem names and model strings are written on the SAN" }
+"pve:GET /nodes/{node}/scan/nvmeof" = { why = "subsystem names are written by the discovery controller that the portal names" }
+"pdm:GET /pve/remotes/{remote}/nodes/{node}/sdn/vnets/{vnet}/mac-vrf" = { why = "entries that the node of the remote originates or has learned over BGP" }
+"pdm:GET /pve/remotes/{remote}/nodes/{node}/sdn/zones/{zone}/ip-vrf" = { why = "nexthops are announced by peers over the routing protocol" }
+"pdm:GET /pve/remotes/{remote}/lxc/{vmid}/pending" = { why = "the current and pending guest config, as the remote reports it; description and notes are free text" }
+"pdm:GET /pve/remotes/{remote}/lxc/{vmid}/snapshot" = { why = "snapshot names and descriptions are free text, as the remote reports them" }
+"pdm:GET /pve/remotes/{remote}/qemu/{vmid}/pending" = { why = "the current and pending guest config, as the remote reports it; description and notes are free text" }
+"pdm:GET /pve/remotes/{remote}/qemu/{vmid}/snapshot" = { why = "snapshot names and descriptions are free text, as the remote reports them" }
+"pdm:GET /pbs/remotes/{remote}/datastore/{datastore}/snapshots" = { why = "backup ids, owner and comments are free text, as the remote reports them" }
+"pdm:GET /config/views" = { why = "the comment of a view is free text" }
+"pdm:GET /config/views/{id}" = { why = "the comment of a view is free text" }
+"pdm:GET /remotes/status" = { why = "the status of each remote holds text that the remote reports" }
+"pve:GET /cluster/san/status" = { why = "initiator names and multipath device names are written on the nodes and on the SAN" }

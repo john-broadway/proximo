@@ -21,11 +21,11 @@ Depends: ${proximo:Python},
 Description: Governed client for Proxmox
  Proximo is the governed client for Proxmox (PVE, PBS, PMG, PDM): one hand
  that plans, keeps the receipts and can put things back, with MCP, A2A, REST
- and a shell door. Least-privilege by default; every action audited.
+ and a shell door. Least-privilege by default; every action in a ledger.
  .
  Self-contained: ships its own virtualenv under /opt/venvs/proximo (built
  with dh-virtualenv from the project's hash-pinned lockfile) carrying the mcp
  2.x and httpx runtime dependencies, which are not packaged in Debian.
- /usr/bin/proximo symlinks to the bundled console script. The A2A door's
+ Each command in /usr/bin symlinks to its bundled console script. The A2A door's
  own library (a2a-sdk) is NOT bundled: it stays an opt-in pip install for
- anyone who wants that face. See debian/README.Debian.
+ anyone who wants that door. See debian/README.Debian.

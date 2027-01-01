@@ -1,15 +1,12 @@
-"""The governed core: one table, one engine, many doors.
+"""The governed core: one table, one engine and many doors.
 
-Proximo's value is the trust spine, not the tool count. This subpackage keys governance on the
-vendor's OWN published schema (`proximo.json.gz`: the vendor's addresses and the authored records,
-built by `scripts/build_proximo_json.py`) so that every address a Proxmox product publishes is
-governed by construction, rather than the 61% that hand-written wrappers happen to reach.
+This subpackage keys governance on the published schema of the vendor (`proximo.json.gz`: the paths of the
+vendor and the authored records, which `scripts/build_proximo_json.py` builds). So it governs each path that a
+Proxmox product publishes.
 
-THE ENGINE, THE WIRE, THE LEDGER, THE ARM PREDICATE AND THE SHELL DOOR NEVER IMPORT `mcp`.
-That is the whole property: the engine runs in a shell with no model, no agent and no
-protocol, and every door (MCP, A2A, HTTP, CLI) is a thin adapter over it. The MCP door
-(`doors/mcp.py`) imports the SDK only inside the function that builds a server, behind the
-`[mcp]` extra. `tests/test_closure.py` asserts all of this mechanically, because a dependency
-claim nobody tests is a comment.
+The engine, the client, the ledger, the arm check and the shell door never import `mcp`. The engine runs in a
+shell with no model, agent or protocol, and each door (MCP, A2A, HTTP, CLI) is a thin adapter over it. The MCP
+door imports the SDK in one module (`doors/mcp/sdk.py`), loaded only when it builds a server.
+`tests/doors/test_the_core_runs_with_no_model.py` checks this.
 """
 

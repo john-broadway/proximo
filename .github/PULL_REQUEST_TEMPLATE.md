@@ -6,11 +6,11 @@
 
 ## Checks
 
-- [ ] `uv run python -m pytest -q` is green (the only skips are the 3 by-design wrapper-sweep skips)
+- [ ] `uv run pytest -q` is green (a skip has a reason that the test gives)
 - [ ] `uv run ruff check .` is clean
 - [ ] `uv run pyright` is clean
 - [ ] New behavior has a test; a bug fix has a test that fails before / passes after
-- [ ] `CHANGELOG.md` updated under `## [Unreleased]` (or N/A — say why)
+- [ ] `CHANGELOG.md` updated in its top section (or N/A: say why)
 
 ## Trust spine
 

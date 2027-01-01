@@ -3,15 +3,15 @@
 # export, lints the result and checks the package without installing it: the Depends line, the
 # venv's python link and pyvenv.cfg, the bundled mcp, and that no build path leaked.
 #
-# For a shared host (the gitea runner) it never installs, purges or runs apt, so it needs the
-# build tools already present (debhelper, dh-virtualenv, lintian, python3-all, python3-venv,
-# pybuild-plugin-pyproject, python3-hatchling, git). scripts/deb_check.sh (a throwaway container)
+# For a shared host (the gitea runner) it never installs, purges or runs apt. So it needs the
+# build tools already present: debhelper, dh-virtualenv, lintian, python3-all, python3-venv,
+# pybuild-plugin-pyproject, python3-hatchling, git. scripts/deb_check.sh (a throwaway container)
 # installs those tools, calls this script, then installs the .deb, smoke-tests and purges it.
 #
 # usage: scripts/deb_build_lint.sh [OUTDIR]     run from the repository root
 # The built proximo_*.deb and proximo_*.changes are copied to OUTDIR (default ./deb-out) and
-# stay there for the caller. dpkg-buildpackage writes to the PARENT of the source tree, so the
-# export sits one level down in a temp dir under the current directory, never the checkout
+# stay there for the caller. dpkg-buildpackage writes to the PARENT of the source tree. So the
+# export sits one level down in a temp dir under the current directory, never in the checkout
 # itself. The temp dir is removed on exit (not on SIGKILL: a killed run leaves a .deb-build.*
 # dir, git-ignored, for a person to delete).
 set -eu -o pipefail
@@ -81,9 +81,9 @@ case "$mcp_version" in
     *) echo "deb_build_lint: bundled mcp '$mcp_version' is not 2.x" >&2; exit 1 ;;
 esac
 
-# The build tree's path must not have leaked into what ships. A fixed string (the path holds
-# dots), and -a so a binary is searched too (.pyc and .so files carry paths and -I would skip
-# them). grep: 0 = found a leak, 1 = clean, 2 = it could not look (which is not clean).
+# The build tree's path must not have leaked into what ships. grep takes a fixed string, because
+# the path holds dots. It takes -a so that it searches a binary too: .pyc and .so files carry
+# paths, and -I would skip them. grep: 0 = found a leak, 1 = clean, 2 = it could not look (which is not clean).
 leak_rc=0
 grep -rlaF -- "$src" "$payload" || leak_rc=$?
 case "$leak_rc" in

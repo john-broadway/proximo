@@ -1,41 +1,34 @@
-# UNDO's judged creates: the POSTs at an ITEM path that make the record the path names.
+# UNDO's creates: the POSTs at an item path that make the record the path names.
 #
-# `engine._undo_before` reads the GET twin before a mutation and refuses when the read fails, so
-# a create at an item path (a token, a job, a metric server) could never run with UNDO on: its
-# twin 404s (PVE answers 500 for "no such user") until the record exists (live, 2026-10-06).
-# This record is keyed on the ADDRESS, never the shape: of 28 published POSTs at an item path, 13
-# have a GET and a DELETE twin, and several are ACTIONS whose "absent" would make undo delete a
-# record that was there before (pmg `backup/{filename}` RESTORES a backup, pve `content/{volume}`
-# COPIES a volume, the firewall group POST adds a RULE while its DELETE removes the GROUP, the
-# ipset POSTs add an ENTRY while their DELETE removes the SET). A line here means: a failed
-# read-back is recorded `before: absent` with the vendor's status, the create runs, and the restore
-# is the DELETE the vendor publishes at the same path, sent only when the ledger shows the create
-# landed `ok` (every vendor here refuses a duplicate create, so a create that landed is the proof
-# nothing was there). A line needs the POST, its GET and its DELETE published and ungated, and a
-# why quoting the vendor's own sentences; the engine refuses the record otherwise.
-# Opening a sixth line is John's hand, by name.
+#   "product:POST /path" = true  # the sentences of Proxmox for the POST, its GET and its DELETE
+#
+# A line means: a failed read-back before the create is recorded `before: absent`, the create
+# runs, and the restore is the DELETE that Proxmox publishes at the same path, sent only when
+# the ledger shows that the create landed. A line needs the POST, its GET and its DELETE
+# published and ungated.
+#
+# NOT here, on purpose: a POST at an item path that is an action, where "absent" would make undo
+# delete a record that was there before:
+#   - pmg `backup/{filename}` RESTORES a backup.
+#   - pve `content/{volume}` COPIES a volume.
+#   - the firewall group POST adds a RULE while its DELETE removes the GROUP.
+#   - the ipset POSTs add an ENTRY while their DELETE removes the SET.
 [create]
-"pve:POST /access/users/{userid}/token/{tokenid}" = { why = "Vendor: POST 'Generate a new API token for a specific user', GET 'Get specific API token information', DELETE 'Remove API token for a specific user'. A create of the record the path names; a duplicate is refused (live, 2026-10-06). [Claude, 2026-10-08]" }
-"pbs:POST /access/users/{userid}/token/{token-name}" = { why = "Vendor: POST 'Generate a new API token with given metadata', GET 'Read user's API token metadata', DELETE 'Delete a user's API token'. A create of the record the path names; a duplicate is refused (live, 2026-10-06). [Claude, 2026-10-08]" }
-"pdm:POST /access/users/{userid}/token/{token-name}" = { why = "Vendor: POST 'Generate a new API token with given metadata', GET 'Read user's API token metadata', DELETE 'Delete a user's API token'. A create of the record the path names; the same code as PBS's. [Claude, 2026-10-08]" }
-"pve:POST /cluster/jobs/realm-sync/{id}" = { why = "Vendor: POST 'Create new realm-sync job', GET 'Read realm-sync job definition', DELETE 'Delete realm-sync job definition'. A create of the record the path names; a duplicate id is refused by the vendor's section config (not proven live). [Claude, 2026-10-08]" }
-"pve:POST /cluster/metrics/server/{id}" = { why = "Vendor: POST 'Create a new external metric server config', GET 'Read metric server configuration', DELETE 'Remove Metric server'. A create of the record the path names; a duplicate id is refused by the vendor's section config (not proven live). [Claude, 2026-10-08]" }
+"pve:POST /access/users/{userid}/token/{tokenid}" = true  # Vendor: POST 'Generate a new API token for a specific user', GET 'Get specific API token information', DELETE 'Remove API token for a specific user'. A create of the record the path names; a duplicate is refused (measured live).
+"pbs:POST /access/users/{userid}/token/{token-name}" = true  # Vendor: POST 'Generate a new API token with given metadata', GET 'Read user's API token metadata', DELETE 'Delete a user's API token'. A create of the record the path names; a duplicate is refused (measured live).
+"pdm:POST /access/users/{userid}/token/{token-name}" = true  # Vendor: POST 'Generate a new API token with given metadata', GET 'Read user's API token metadata', DELETE 'Delete a user's API token'. A create of the record the path names; the same code as PBS's.
+"pve:POST /cluster/jobs/realm-sync/{id}" = true  # Vendor: POST 'Create new realm-sync job', GET 'Read realm-sync job definition', DELETE 'Delete realm-sync job definition'. A create of the record the path names; a duplicate id is refused by the vendor's section config (not proven live).
+"pve:POST /cluster/metrics/server/{id}" = true  # Vendor: POST 'Create a new external metric server config', GET 'Read metric server configuration', DELETE 'Remove Metric server'. A create of the record the path names; a duplicate id is refused by the vendor's section config (not proven live).
 
-# UNDO's safety snapshots: the rollbacks that take a snapshot first.
+# UNDO's safety snapshots: the rollbacks that take a snapshot of the same guest first.
 #
-# A rollback discards everything since the snapshot, and Proxmox publishes no read of a guest to
-# capture first, so the only net is another snapshot of the same guest, taken through `execute`
-# (armed, tiered, receipted, waited) before the rollback is dialled. If it does not land the
-# rollback is not run. The snapshot is put back by the vendor's own rollback of it, `undo <id>`.
-# Unlike the shell lane's `snapshot=true`, nobody asks for this net, so a caller cannot skip it;
-# the operator's `PROXIMO_UNDO=off` opts out of every net and the receipt says so.
-# A line carries only its `why`: the snapshot and the rollback are DERIVED from the address
-# (the guest's own snapshot create, and this very rollback), so no line can name a net the
-# address does not support. The build refuses a line on an address that is not a served POST
-# `.../snapshot/{snapname}/rollback` on the API wire, or whose guest serves no snapshot create.
-# Opening a line is John's hand, by name.
+#   "product:POST .../snapshot/{snapname}/rollback" = true  # the reason
+#
+# The snapshot is taken and waited on before the rollback. If it does not land, the rollback is
+# not run. `undo <id>` puts it back. The snapshot and the rollback are derived from the path.
+# `PROXIMO_UNDO=off` opts out of every net and the receipt says so.
 [net]
-"pdm:POST /pve/remotes/{remote}/qemu/{vmid}/snapshot/{snapname}/rollback" = { why = "Vendor: 'Roll back a remote qemu vm to a snapshot. This is destructive: it reverts the guest's disk and configuration to that snapshot'; the datacenter manager publishes no read of the guest to capture first. 0.44.0's pdm_pve_qemu_snapshot_rollback took a snapshot first and waited for it, fail-closed; the 0.45 cut dropped it with the wrapper. [Claude, 2026-10-25; John: owed row pdm-rollback-safety-snapshot]" }
-"pdm:POST /pve/remotes/{remote}/lxc/{vmid}/snapshot/{snapname}/rollback" = { why = "Vendor: 'Roll back a remote lxc container to a snapshot. This is destructive: it reverts the container's disk and configuration to that snapshot'; the datacenter manager publishes no read of the guest to capture first. 0.44.0's pdm_pve_lxc_snapshot_rollback took a snapshot first and waited for it, fail-closed; the 0.45 cut dropped it with the wrapper. [Claude, 2026-10-25; John: owed row pdm-rollback-safety-snapshot]" }
-"pve:POST /nodes/{node}/qemu/{vmid}/snapshot/{snapname}/rollback" = { why = "Vendor: 'Rollback VM state to specified snapshot' discards everything since the snapshot, and the node publishes no read of the guest to capture first. John, 2026-10-25: the direct rollbacks get the same net as the datacenter manager's, taken unless the storage would block the rollback with it. [Claude, 2026-10-25]" }
-"pve:POST /nodes/{node}/lxc/{vmid}/snapshot/{snapname}/rollback" = { why = "Vendor: 'Rollback LXC state to specified snapshot' discards everything since the snapshot, and the node publishes no read of the guest to capture first. John, 2026-10-25: the direct rollbacks get the same net as the datacenter manager's, taken unless the storage would block the rollback with it. [Claude, 2026-10-25]" }
+"pdm:POST /pve/remotes/{remote}/qemu/{vmid}/snapshot/{snapname}/rollback" = true  # Vendor: 'Roll back a remote qemu vm to a snapshot. This is destructive: it reverts the guest's disk and configuration to that snapshot'; the datacenter manager publishes no read of the guest to capture first. The net is a snapshot taken first: if it does not land, the rollback does not run.
+"pdm:POST /pve/remotes/{remote}/lxc/{vmid}/snapshot/{snapname}/rollback" = true  # Vendor: 'Roll back a remote lxc container to a snapshot. This is destructive: it reverts the container's disk and configuration to that snapshot'; the datacenter manager publishes no read of the guest to capture first. The net is a snapshot taken first: if it does not land, the rollback does not run.
+"pve:POST /nodes/{node}/qemu/{vmid}/snapshot/{snapname}/rollback" = true  # Vendor: 'Rollback VM state to specified snapshot' discards everything since the snapshot, and the node publishes no read of the guest to capture first. The direct rollbacks get the same net as the datacenter manager's, taken unless the storage would block the rollback with it.
+"pve:POST /nodes/{node}/lxc/{vmid}/snapshot/{snapname}/rollback" = true  # Vendor: 'Rollback LXC state to specified snapshot' discards everything since the snapshot, and the node publishes no read of the guest to capture first. The direct rollbacks get the same net as the datacenter manager's, taken unless the storage would block the rollback with it.

@@ -5,27 +5,22 @@ on:
     branches: [main]
   pull_request:
   # DAILY, and this is the gate's whole point rather than a nicety. The pip-audit job below is
-  # a BLOCKING dependency-CVE gate, but a blocking gate only blocks when it RUNS, and until
-  # this trigger existed CI ran on push alone. GHSA-g6cj-pr64-35w5 (HIGH, CVSS 8.2) published
-  # 2026-08-03 against the pinned cryptography and this repo did not notice for three days,
-  # because nothing pushed to main between 08-02 and 08-06 — it was caught by a human reading
-  # the advisory feed, not by us. A quiet main was an unexamined main, and "we scan
-  # dependencies" read as a continuous promise while being a per-push one.
+  # a BLOCKING dependency-CVE gate, but a blocking gate only blocks when it RUNS. With push as
+  # the only trigger, a quiet main is an unexamined main: an advisory against a pinned
+  # dependency stays unseen until the next push.
   #
   # Daily rather than the weekly cadence codeql/trivy/scorecard use: those watch a base image
   # and source that change slowly, while a dependency CVE is disclosed against code we have
-  # ALREADY shipped and pinned. Weekly would have left that same advisory sitting up to seven
+  # ALREADY shipped and pinned. Weekly would leave an advisory unseen for up to seven
   # days. Slot picked clear of the other three (03:27 / 04:41 / 05:23 Monday).
   #
-  # It re-runs the whole suite, not just the audit, and that is deliberate: a scheduled run is
-  # also the only thing that catches a test which rots without a commit behind it (see the
-  # pacioli close-window fixtures, which expired on a calendar boundary and went red on an
-  # innocent release commit a week later).
+  # It re-runs the whole suite, not just the audit, and that is deliberate. Only a scheduled run
+  # catches a test that rots without a commit behind it: for example, a fixture with a date in
+  # it, which expires.
   schedule:
     - cron: "13 6 * * *"   # daily, 06:13 UTC
-  # Manual re-run, and it is not decoration. v0.31.1 landed on main during a GitHub Actions
-  # outage (incident opened 2026-08-06T15:22Z, impact critical), so no CI run was ever created
-  # for that commit — GitHub does not backfill runs for a push its fleet missed. With push as
+  # Manual re-run, and it is not decoration. GitHub does not backfill runs for a push that its
+  # fleet missed in an outage. With push as
   # the only trigger there is NO way to verify such a commit here afterwards: the gap closes
   # only if some later, unrelated push happens to cover it. trivy.yml already carries this
   # trigger for the same reason. Dispatch against the ref you need (a release tag works).
@@ -53,22 +48,21 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Type check (pyright over src)
-        # The README says "pyright clean" and only the internal runner and the release gate
-        # checked it; a reader of this repository could not. pyright is in requirements/dev.txt and
+        # The README says "pyright clean", and a reader of this repository can check it
+        # here. pyright is in requirements/dev.txt and
         # fetches its node runtime on first use: a red here that names a download is the runner.
         run: pyright
       - name: Test
         run: pytest -q -ra
 
-  # The Debian package is a product (Proxmox is Debian), so it is built, linted, installed,
-  # smoke-tested and purged on EVERY run, in a clean Debian 13 container: the one place its
-  # whole life can be walked without touching anyone's machine. Until 2026-12 nothing built it
-  # and the package lapsed unseen from 0.16 to 0.58. The work is
+  # The Debian package is a product (Proxmox is Debian), so EVERY run builds, lints, installs,
+  # smoke-tests and purges it. It does this in a clean Debian 13 container: the one place its
+  # whole life can be walked without touching anyone's machine. The work is
   # scripts/deb_check.sh, shared with release-pypi.yml so the two cannot drift.
   deb:
     runs-on: ubuntu-latest
-    # debian:13, pinned by digest: the manifest list the registry answered for tag 13 on
-    # 2026-12-15 (read from registry-1.docker.io, not typed). Move it on purpose, with a rebuild.
+    # debian:13, pinned by digest: the manifest list that registry-1.docker.io answers for tag 13.
+    # Move it on purpose, with a rebuild.
     container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     steps:
       - name: Git, so checkout takes a real clone
@@ -92,18 +86,40 @@ jobs:
       - name: Check version consistency (pyproject == __init__ == CHANGELOG == server.json)
         run: python scripts/version_tools.py check   # stdlib only, no install needed
 
-  # requirements/*.txt are exports of uv.lock, and the `test` job installs them with pip,
-  # so uv is absent there and the drift guard in tests/test_requirements_lock.py skips —
-  # exactly where a stale export does its damage. That skip is why pyasn1 sat two days at
-  # 0.6.3 in dev.txt while the lock already said 0.6.4 (alerts #3/#4). This job is the
-  # environment where the guard cannot skip.
+  # requirements/*.txt are exports of uv.lock, and the `test` job installs them with pip.
+  # So uv is absent there, and the drift guard in
+  # tests/repository/test_the_requirements_files_are_exports_of_the_lock.py skips.
+  # That is exactly where a stale export does its damage. This job is the environment where the
+  # guard cannot skip.
   requirements-drift:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check requirements/*.txt still match uv.lock
-        run: uv run --no-project --with pytest pytest tests/test_requirements_lock.py -q -ra
+        run: uv run --no-project --with pytest pytest tests/repository/test_the_requirements_files_are_exports_of_the_lock.py -q -ra
+
+  # The four product packages (docs/NAMES.md, section 3): build each wheel from this tree, install it
+  # alone, and start its MCP stdio door. This job builds and checks. It uploads nothing.
+  product-packages:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        product: [pve, pbs, pmg, pdm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the wheel of the product
+        run: uv run python scripts/build_product_packages.py --out "$RUNNER_TEMP/wheels" ${{ matrix.product }}
+      - name: Install it alone and start its door
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          wheel="$(ls "$RUNNER_TEMP"/wheels/proximo_${{ matrix.product }}-*.whl)"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" "${wheel}[mcp-stdio]"
+          version="$("$RUNNER_TEMP/venv/bin/python" -c 'import proximo; print(proximo.__version__)')"
+          PROXIMO_SMOKE_VERSION="$version" "$RUNNER_TEMP/venv/bin/python" scripts/pypi_smoke.py
+          test "$("$RUNNER_TEMP/venv/bin/python" -c 'from proximo.vendor import api_tree; print(*api_tree.PRODUCTS)')" = "${{ matrix.product }}"
 
   gitleaks:
     runs-on: ubuntu-latest
@@ -122,42 +138,36 @@ jobs:
     runs-on: ubuntu-latest
     # Blocking gate: a new CVE in a pinned dependency reds CI until it's patched.
     #
-    # Two lessons live here, each earned as a miss:
+    # Two things make it a gate:
     #
-    # 1) THE TRIGGER (2026-08-08): GHSA-g6cj-pr64-35w5 (HIGH) published 2026-08-03
-    #    against the pinned cryptography and sat unseen for 3 days, because this
-    #    workflow was push-only and nobody pushed to a quiet main. Closed by the
-    #    daily `schedule:` at the top of this file — a quiet main is no longer an
-    #    unexamined main.
+    # 1) THE TRIGGER: the daily `schedule:` at the top of this file, so a quiet main
+    #    is examined too.
     #
-    # 2) THE SUBJECT (2026-08-10): the fix above armed a detector that was auditing
-    #    an EMPTY environment. The old step ran the action with `local: true`, no
-    #    install step, and no `inputs:` — so it audited the action's own venv
-    #    (pip-audit's dependencies), never this repo's. Every green it ever
-    #    produced was vacuous, and the advisory in (1) would not have fired even
-    #    with the schedule. A gate can only refuse what it is given. Closed by
-    #    auditing the hash-pinned requirement exports directly, and by the
-    #    bite-check below: every run first proves pip-audit REDS on the exact pin
-    #    this gate once missed, so a blind audit can never read as green again.
-    #    (If the bite step ever passes, either the audit went blind again or the
-    #    advisory DB dropped cryptography==49.0.0 — update the bite pin, don't
+    # 2) THE SUBJECT: a gate can only refuse what it is given. With `local: true`, no
+    #    install step and no `inputs:`, the action audits its own venv (pip-audit's
+    #    dependencies), never this repo's, and each green is vacuous. So this job
+    #    audits the hash-pinned requirement exports directly. The
+    #    bite-check below proves on every run that pip-audit REDS on a known-vulnerable
+    #    pin, so a blind audit cannot read as green.
+    #    (If the bite step ever passes, either the audit is blind or the
+    #    advisory DB dropped cryptography==49.0.0: update the bite pin, don't
     #    delete the check. The quieter decay: if that pin is ever yanked from
     #    PyPI the bite reds for the wrong reason and proves nothing, while the
-    #    real audit below still gates — on a bite red with no vuln table in its
+    #    real audit below still gates. On a bite red with no vuln table in its
     #    log, update the pin.)
     #
-    # Honest bounds, unchanged: this gate DETECTS, it does not remediate
-    # (Dependabot's auto-fix arm cannot open a mergeable PR here — see
-    # .github/dependabot.yml for the three reasons, so the fix is a human moving
-    # both bounds and relocking), and it speaks for this repo's own pinned resolve
-    # (the runtime + dev exports), not for whatever an adopter's resolver picks
-    # inside our published ranges.
+    # Honest bounds: this gate DETECTS, it does not remediate.
+    # Dependabot's auto-fix arm cannot open a mergeable PR here: see
+    # .github/dependabot.yml for the three reasons. So the fix is a human moving
+    # both bounds and relocking. The gate speaks for this repo's own pinned resolve
+    # (the runtime + dev exports). It does not speak for whatever an adopter's resolver
+    # picks inside our published ranges.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Stage the bite-check pin (the CVE this gate once missed)
+      - name: Stage the bite-check pin (a CVE that the gate must find)
         run: printf 'cryptography==49.0.0\n' > "$RUNNER_TEMP/bite-check.txt"
       - name: Bite check — pip-audit must red on a known-vulnerable pin
         id: bite
@@ -179,23 +189,23 @@ jobs:
           require-hashes: true
           no-deps: true
 
-  # GitHub disables `schedule:` triggers on a PUBLIC repo after 60 days of repo inactivity — and a
+  # GitHub disables `schedule:` triggers on a PUBLIC repo after 60 days of repo inactivity. A
   # quiet repo is exactly when the security net matters, since a solo project's default state IS
   # quiet. Left alone, the whole cron-driven net (this daily CVE gate, the daily ref-audit, the
   # nightly gitleaks history scan, weekly codeql/trivy/scorecard) evaporates silently. This job is
   # the keepalive: daily, it re-enables every workflow that carries a `schedule:` trigger. The list
-  # is DISCOVERED from the checkout (`grep -l schedule:`), not hand-maintained — a new scheduled
+  # is DISCOVERED from the checkout (`grep -l schedule:`), not hand-maintained. A new scheduled
   # workflow is covered the day it lands, with nothing to remember to update.
   #
   # Honest bound, stated so nobody over-trusts it: the keepalive heals the OTHER workflows, but
   # nothing heals the keepalive. If ci.yml's own schedule is the one that lapses, the net is down
-  # until the next push re-arms it. That residual is irreducible from inside Actions; the external
+  # until the next push re-arms it. That residual is irreducible from inside Actions. The external
   # freshness check (a monitor asserting "last scheduled CI run < 48h old") is where it closes, and
   # that lives outside this repo.
   keepalive:
     runs-on: ubuntu-latest
-    # Only the scheduled/manual fire needs to re-arm; skip it on ordinary push/PR (a push already
-    # re-arms schedules, and PRs from forks get no token for this).
+    # Only the scheduled/manual fire needs to re-arm. Skip it on ordinary push/PR: a push already
+    # re-arms schedules, and PRs from forks get no token for this.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     permissions:
       actions: write   # enable-workflow on this repo's own Actions
@@ -221,26 +231,25 @@ jobs:
           exit "$rc"
 
   # Every public ref must stay curated. This repo's public main is a curated
-  # fast-forward tree; its safety rests on ONE invariant — no public ref points
-  # into the internal line. Tag v0.24.0 broke it silently (a July `--tags`
-  # accident) and exposed 592 uncurated commits for ~3 weeks; every per-push
-  # gate was blind because a tag pushed once is in no future diff, ever. Found
-  # 2026-08-09 by the first scheduled full-history scan — by luck, via fixture
-  # false-positives that happened to live in the leaked history. This job is
-  # that detection made deliberate: it walks EVERY branch and tag daily and
+  # fast-forward tree; its safety rests on ONE invariant: no public ref points
+  # into the internal line. One `git push --tags` can break it silently, and every
+  # per-push gate is blind to that, because a tag pushed once is in no future
+  # diff, ever. This job walks EVERY branch and tag daily. It
   # reds if any strays off main or carries an internal-only path OR a leak shape
   # in its changed contents. The local pre-push guard blocks the same class at
   # the muzzle; this is the net if anything ever gets past it.
   #
   # The content scan (not just path names) and the denied-path decision both come
-  # from release_leak_audit.py's constants via its `ref-scan` subcommand — the ci
-  # side no longer hand-copies the deny regex, which drifted from the Python source
-  # every time one was edited without the other. Honest bound: the PUBLIC checkout
+  # from release_leak_audit.py's constants via its `ref-scan` subcommand. A copy
+  # of the deny regex here would drift from the Python source. Honest bound: the PUBLIC checkout
   # has no `.gitea/*deny.txt` files (they are stripped from the mirror), so off-main
-  # scanning here is shape-only — a degrade from the internal gate that also carries
-  # the site-literal and competitor denylists, not a gap in the shape coverage.
+  # scanning here is shape-only. That is a degrade from the internal gate, which also carries
+  # the site-literal and competitor denylists. It is not a gap in the shape coverage.
   ref-audit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # one read: is an off-main dependabot/* branch's PR already closed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -249,6 +258,9 @@ jobs:
         with:
           python-version: "3.13"
       - name: Every public ref is an ancestor of main, or tiny and clean
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           main=$(git rev-parse origin/main)
@@ -261,6 +273,21 @@ jobs:
             tip=$(git rev-parse "$ref^{commit}")
             n=$(git rev-list --count "$main..$tip")
             [ "$n" -eq 0 ] && continue
+            # A Dependabot PR that has closed leaves its branch until GitHub deletes it. That branch is on
+            # an old main, so a scan of it can go red on a commit that nobody publishes. Skipped only when exactly one PR
+            # has this head, Dependabot opened it, and it is closed; any other answer, or none, scans.
+            case "$ref" in
+              refs/remotes/origin/dependabot/*)
+                br=${ref#refs/remotes/origin/}
+                st=$(gh api "repos/$REPO/pulls?state=all&head=${REPO%%/*}:$br" \
+                       --jq '[.[] | select(.user.login == "dependabot[bot]")] | if length == 1 then .[0].state else "unknown" end' \
+                       2>/dev/null || echo unknown)
+                if [ "$st" = "closed" ]; then
+                  echo "::notice::$ref belongs to a closed Dependabot PR, awaiting deletion: not scanned"
+                  continue
+                fi
+                ;;
+            esac
             offmain=$((offmain + n))
             # The only legitimate off-main refs are short-lived PR branches
             # (dependabot: main + a commit or two). Hundreds off-main = an
@@ -279,7 +306,7 @@ jobs:
           tags=$(git for-each-ref --format='%(refname)' refs/tags | wc -l)
           echo "audited $refs public ref(s), $tags of them tags; $offmain commit(s) reachable off main"
           # A silent pass over an empty ref list reads EXACTLY like a clean audit: same
-          # line, same exit 0. What leaked in July was a TAG, so a run that fetched no
+          # line, same exit 0. What leaked in July was a TAG. So a run that fetched no
           # tags proves nothing and must not be allowed to report a clean surface.
           if [ "$refs" -lt 2 ] || [ "$tags" -lt 1 ]; then
             echo "::error::ref-audit saw $refs ref(s) and $tags tag(s) — the ref list is empty or unfetched, so this scan proves nothing"

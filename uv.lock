@@ -27,8 +27,9 @@ wheels = [
 ]
 
 [package.optional-dependencies]
-signing = [
-    { name = "pyjwt" },
+http-server = [
+    { name = "sse-starlette" },
+    { name = "starlette" },
 ]
 
 [[package]]
@@ -51,6 +52,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a1/98/7e457a3b014976887a050561955c0b76e1e7e2d6e27b78ecef2ef80518f2/anyio-4.16.0.tar.gz", hash = "sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb", size = 310971, upload-time = "2026-11-01T11:20:07.282Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl", hash = "sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026", size = 134521, upload-time = "2026-11-01T11:20:05.59Z" },
+]
+
+[[package]]
+name = "atheris"
+version = "3.1.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/18/e19718c384fd7d801d0da7485407daef9af6194b6d8c8818175bec5efec6/atheris-3.1.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f8a9f51ce8369026e8eb7b7174835e8c4c85a1a6db5d9add36c15100779d2a39", size = 36800563, upload-time = "2026-06-17T00:04:04.559Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/ff/ae7a5bfe99033e510bea4ed09934e636d93777317a48147369bc0dc2b71f/atheris-3.1.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:315a0b5c819852b1ffe1ca72efc389c7724881f2c33e4aacb8c6bcec49bd5011", size = 36772569, upload-time = "2026-06-17T00:04:07.702Z" },
 ]
 
 [[package]]
@@ -344,6 +354,15 @@ wheels = [
 ]
 
 [[package]]
+name = "execnet"
+version = "2.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/89/780e11f9588d9e7128a3f87788354c7946a9cbb1401ad38a48c4db9a4f07/execnet-2.1.2.tar.gz", hash = "sha256:63d83bfdd9a23e35b9c6a3261412324f964c2ec8dcd8d3c6916ee9373e0befcd", size = 166622, upload-time = "2025-11-12T09:56:37.75Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/84/02fc1827e8cdded4aa65baef11296a9bbe595c474f0d6d758af082d849fd/execnet-2.1.2-py3-none-any.whl", hash = "sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec", size = 40708, upload-time = "2025-11-12T09:56:36.333Z" },
+]
+
+[[package]]
 name = "google-api-core"
 version = "2.46.1"
 source = { registry = "https://pypi.org/simple" }
@@ -620,69 +639,77 @@ wheels = [
 
 [[package]]
 name = "proximo-proxmox"
-version = "0.59.0"
+version = "0.60.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
-    { name = "mcp" },
-    { name = "pydantic" },
 ]
 
 [package.optional-dependencies]
 a2a = [
-    { name = "a2a-sdk", extra = ["signing"] },
-    { name = "cryptography" },
+    { name = "a2a-sdk", extra = ["http-server"] },
     { name = "starlette" },
     { name = "uvicorn" },
 ]
 dev = [
-    { name = "a2a-sdk", extra = ["signing"] },
+    { name = "a2a-sdk", extra = ["http-server"] },
     { name = "cryptography" },
+    { name = "mcp" },
     { name = "packaging" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "starlette" },
     { name = "uvicorn" },
 ]
-http = [
-    { name = "cryptography" },
+mcp-http = [
+    { name = "mcp" },
     { name = "starlette" },
     { name = "uvicorn" },
 ]
-mcp-http = [
-    { name = "cryptography" },
+mcp-stdio = [
+    { name = "mcp" },
+]
+rest = [
     { name = "starlette" },
     { name = "uvicorn" },
 ]
 
+[package.dev-dependencies]
+fuzz = [
+    { name = "atheris", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "a2a-sdk", extras = ["signing"], marker = "extra == 'a2a'", specifier = ">=1.1,<2" },
-    { name = "a2a-sdk", extras = ["signing"], marker = "extra == 'dev'", specifier = ">=1.1" },
-    { name = "cryptography", marker = "extra == 'a2a'", specifier = ">=51.0.1,<52" },
+    { name = "a2a-sdk", extras = ["http-server"], marker = "extra == 'a2a'", specifier = ">=1.1,<2" },
+    { name = "a2a-sdk", extras = ["http-server"], marker = "extra == 'dev'", specifier = ">=1.1" },
     { name = "cryptography", marker = "extra == 'dev'", specifier = ">=51.0.1" },
-    { name = "cryptography", marker = "extra == 'http'", specifier = ">=51.0.1,<52" },
-    { name = "cryptography", marker = "extra == 'mcp-http'", specifier = ">=51.0.1,<52" },
     { name = "httpx", specifier = ">=0.27,<1" },
-    { name = "mcp", specifier = ">=2.3.0,<3" },
+    { name = "mcp", marker = "extra == 'dev'", specifier = ">=2.3.0" },
+    { name = "mcp", marker = "extra == 'mcp-http'", specifier = ">=2.3.0,<3" },
+    { name = "mcp", marker = "extra == 'mcp-stdio'", specifier = ">=2.3.0,<3" },
     { name = "packaging", marker = "extra == 'dev'", specifier = ">=24" },
-    { name = "pydantic", specifier = ">=2,<3" },
     { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.4.0" },
+    { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "starlette", marker = "extra == 'a2a'", specifier = ">=1.7.0,<2" },
     { name = "starlette", marker = "extra == 'dev'", specifier = ">=1.7.0" },
-    { name = "starlette", marker = "extra == 'http'", specifier = ">=1.7.0,<2" },
     { name = "starlette", marker = "extra == 'mcp-http'", specifier = ">=1.7.0,<2" },
+    { name = "starlette", marker = "extra == 'rest'", specifier = ">=1.7.0,<2" },
     { name = "uvicorn", marker = "extra == 'a2a'", specifier = ">=0.30,<1" },
     { name = "uvicorn", marker = "extra == 'dev'", specifier = ">=0.30" },
-    { name = "uvicorn", marker = "extra == 'http'", specifier = ">=0.30,<1" },
     { name = "uvicorn", marker = "extra == 'mcp-http'", specifier = ">=0.30,<1" },
+    { name = "uvicorn", marker = "extra == 'rest'", specifier = ">=0.30,<1" },
 ]
-provides-extras = ["a2a", "http", "mcp-http", "dev"]
+provides-extras = ["a2a", "rest", "mcp-stdio", "mcp-http", "dev"]
+
+[package.metadata.requires-dev]
+fuzz = [{ name = "atheris", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = ">=3.1.0" }]
 
 [[package]]
 name = "pyasn1"
@@ -881,6 +908,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/2c/de/80724f9b5b9eca1a654179cae6edc51aaa0a355a9834a736e2a188b91780/pytest_asyncio-1.5.0.tar.gz", hash = "sha256:92c8fa83ca419fd0d4bd6a34df6520dae435841d3733c319343249492adf37f7", size = 146227, upload-time = "2026-11-12T16:35:49.845Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/27/2d/e600d8f47597a803641704aba367c7266cd621f86561ec36da9888f160ec/pytest_asyncio-1.5.0-py3-none-any.whl", hash = "sha256:557f255ee03cc84f84a8d5f438bc9c6e0f714bf86970ae743c7ecb5a38d7e07d", size = 17215, upload-time = "2026-11-12T16:35:48.446Z" },
+]
+
+[[package]]
+name = "pytest-xdist"
+version = "3.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "execnet" },
+    { name = "pluggy" },
+    { name = "pytest" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c4/b3/4ffa3bf16345aa32a161d0cc68de837fb9a01824e37d855d6bedbe5ee57c/pytest_xdist-3.9.0.tar.gz", hash = "sha256:be6fc4abb8221993f209b7b10ff02a00c98c42b14cf891b917bd56910ac2d1c8", size = 95780, upload-time = "2026-12-11T10:54:03.92Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/9e/9993bf7c539a34201a31328348358bab41816f938a448eb59f25b31a2f73/pytest_xdist-3.9.0-py3-none-any.whl", hash = "sha256:e382b84c0dbd00d6183b03ca2e10a1f39778e0fadc9f36a50096417bbb577186", size = 48406, upload-time = "2026-12-11T10:54:02.553Z" },
 ]
 
 [[package]]
